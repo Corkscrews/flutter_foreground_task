@@ -6,3 +6,5 @@
 
 /pubspec.lock
 build/
+.build/
+.swiftpm/
