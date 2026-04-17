@@ -127,16 +127,37 @@ If the system or the user cancels the task (via the progress UI), the plugin inv
 - **`FlutterForegroundTask.updateIOSContinuedProcessingTaskProgress({required double progress})`** — push progress `[0.0, 1.0]` to the system.
 - **`FlutterForegroundTask.isIOSContinuedProcessingTaskSupported`** — future that resolves `true` on iOS 26+, `false` on older iOS and on Android.
 
+### Xcode version requirement
+
+`BGContinuedProcessingTask` only exists in the iOS 26 SDK, which ships with **Xcode 26+** (Swift 6.2+). If you configure `IOSContinuedProcessingTaskOptions` but build with an older Xcode, the plugin will raise a **fatal error at runtime** with a message explaining the mismatch. This is intentional — a silent no-op would make the feature appear broken and be difficult to diagnose.
+
+If you need to support building with both old and new Xcode versions from the same codebase, guard the option behind a runtime check:
+
+```dart
+iosNotificationOptions: IOSNotificationOptions(
+  showNotification: true,
+  playSound: false,
+  continuedProcessingTask:
+      await FlutterForegroundTask.isIOSContinuedProcessingTaskSupported
+          ? IOSContinuedProcessingTaskOptions(
+              identifier: 'com.example.app.upload',
+              title: 'Uploading recording',
+            )
+          : null,
+),
+```
+
 ## Behavior on unsupported platforms
 
-| Platform                | Behavior                                                          |
-|-------------------------|-------------------------------------------------------------------|
-| Android                 | Options are ignored. Dart APIs are no-ops.                        |
-| iOS < 26                | Options are ignored. Dart APIs are no-ops.                        |
-| iOS 26+ without options | Options are ignored. Dart APIs are no-ops.                        |
-| iOS 26+ with options    | `BGContinuedProcessingTask` is submitted alongside the service.   |
+| Platform                          | Behavior                                                                  |
+|-----------------------------------|---------------------------------------------------------------------------|
+| Android                           | Options are ignored. Dart APIs are no-ops.                                |
+| iOS, built with Xcode < 26        | **Fatal error** if `continuedProcessingTask` is set. Remove the option or upgrade Xcode. |
+| iOS < 26, built with Xcode 26+    | Options are ignored. Dart APIs are no-ops.                                |
+| iOS 26+, built with Xcode 26+, without options | No continued processing task. Dart APIs are no-ops.               |
+| iOS 26+, built with Xcode 26+, with options    | `BGContinuedProcessingTask` is submitted alongside the service.   |
 
-You can safely configure the options unconditionally — older OS versions simply fall back to the existing plugin behavior.
+On Android and on iOS 26+ built with Xcode 26+ but without options, the plugin falls back to the existing behavior. You **cannot** safely set `continuedProcessingTask` unconditionally when building with an older Xcode — either upgrade or guard the option as shown above.
 
 ## Troubleshooting
 
@@ -151,6 +172,13 @@ The system expires `BGContinuedProcessingTask` instances that stop reporting pro
 ### The system shows no progress UI
 
 `BGContinuedProcessingTask` UI is presented by iOS and only when the app is in the background. While the app is foregrounded, the system UI is suppressed because your app is already communicating progress to the user.
+
+### Fatal error: "IOSContinuedProcessingTaskOptions was configured, but this binary was compiled with a version of Xcode that does not include the iOS 26 SDK"
+
+You configured `continuedProcessingTask` in `IOSNotificationOptions` but built the app with Xcode 15, 16, or another version that predates the iOS 26 SDK. Either:
+
+1. **Upgrade to Xcode 26+**, or
+2. **Remove or guard** the `continuedProcessingTask` option so it is `null` on unsupported toolchains (see [Xcode version requirement](#xcode-version-requirement) above).
 
 ### The submission raises an "unauthenticated" or "background task not permitted" error
 

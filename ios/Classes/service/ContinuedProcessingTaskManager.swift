@@ -18,6 +18,8 @@
 import Foundation
 import BackgroundTasks
 
+#if compiler(>=6.2)
+
 /// Thin wrapper around `BGContinuedProcessingTask` that exposes the
 /// progress-reporting and completion API required by the foreground service.
 @available(iOS 26.0, *)
@@ -229,13 +231,27 @@ private extension ContinuedProcessingTaskManager {
   }
 }
 
+#endif // compiler(>=6.2)
+
 /// Non-availability-gated helper so callers can probe support without writing
 /// `#available(iOS 26.0, *)` themselves.
 enum IOSContinuedProcessingTaskSupport {
+  /// `true` when built with Xcode 26+ (Swift 6.2+) which ships the iOS 26 SDK.
+  /// Always a compile-time constant — use this to distinguish "wrong Xcode"
+  /// from "old iOS at runtime".
+  #if compiler(>=6.2)
+  static let isCompiledWithSupport = true
+  #else
+  static let isCompiledWithSupport = false
+  #endif
+
+  /// `true` only when compiled with support AND running on iOS 26+.
   static var isSupported: Bool {
+    #if compiler(>=6.2)
     if #available(iOS 26.0, *) {
       return true
     }
+    #endif
     return false
   }
 }
