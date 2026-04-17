@@ -18,51 +18,63 @@ import com.pravera.flutter_foreground_task.storage.ForegroundTaskStorageProvider
  * A class that provides foreground service control and management functions.
  *
  * @author Dev-hwang
- * @version 1.0
+ * @version 2.0
  */
 class ForegroundServiceManager {
 	/** Start the foreground service. */
-	fun start(context: Context, arguments: Any?) {
-		if (isRunningService()) {
+	fun start(context: Context, serviceId: String, arguments: Any?) {
+		if (isRunningService(serviceId)) {
 			throw ServiceAlreadyStartedException()
 		}
 
-		val nIntent = Intent(context, ForegroundService::class.java)
+		val cls = FlutterForegroundServiceRegistry.resolveClass(serviceId)
+			?: throw IllegalArgumentException("No service registered for id: $serviceId")
+
+		val nIntent = Intent(context, cls)
+		nIntent.putExtra(FlutterForegroundServiceBase.EXTRA_SERVICE_ID, serviceId)
 		val argsMap = arguments as? Map<*, *>
 		val storagePrefix = argsMap?.get("storagePrefix") as? String
 		ForegroundTaskStorageProvider.configure(storagePrefix)
-		ForegroundServiceStatus.setData(context, ForegroundServiceAction.API_START)
-		ForegroundServiceTypes.setData(context, argsMap)
-		NotificationOptions.setData(context, argsMap)
-		ForegroundTaskOptions.setData(context, argsMap)
-		ForegroundTaskData.setData(context, argsMap)
-		NotificationContent.setData(context, argsMap)
+		ForegroundServiceStatus.setData(context, serviceId, ForegroundServiceAction.API_START)
+		ForegroundServiceTypes.setData(context, serviceId, argsMap)
+		NotificationOptions.setData(context, serviceId, argsMap)
+		ForegroundTaskOptions.setData(context, serviceId, argsMap)
+		ForegroundTaskData.setData(context, serviceId, argsMap)
+		NotificationContent.setData(context, serviceId, argsMap)
 		ContextCompat.startForegroundService(context, nIntent)
 	}
 
 	/** Restart the foreground service. */
-	fun restart(context: Context) {
-		if (!isRunningService()) {
+	fun restart(context: Context, serviceId: String) {
+		if (!isRunningService(serviceId)) {
 			throw ServiceNotStartedException()
 		}
 
-		val nIntent = Intent(context, ForegroundService::class.java)
-		ForegroundServiceStatus.setData(context, ForegroundServiceAction.API_RESTART)
+		val cls = FlutterForegroundServiceRegistry.resolveClass(serviceId)
+			?: throw IllegalArgumentException("No service registered for id: $serviceId")
+
+		val nIntent = Intent(context, cls)
+		nIntent.putExtra(FlutterForegroundServiceBase.EXTRA_SERVICE_ID, serviceId)
+		ForegroundServiceStatus.setData(context, serviceId, ForegroundServiceAction.API_RESTART)
 		ContextCompat.startForegroundService(context, nIntent)
 	}
 
 	/** Update the foreground service. */
-	fun update(context: Context, arguments: Any?) {
-		if (!isRunningService()) {
+	fun update(context: Context, serviceId: String, arguments: Any?) {
+		if (!isRunningService(serviceId)) {
 			throw ServiceNotStartedException()
 		}
 
-		val nIntent = Intent(context, ForegroundService::class.java)
+		val cls = FlutterForegroundServiceRegistry.resolveClass(serviceId)
+			?: throw IllegalArgumentException("No service registered for id: $serviceId")
+
+		val nIntent = Intent(context, cls)
+		nIntent.putExtra(FlutterForegroundServiceBase.EXTRA_SERVICE_ID, serviceId)
 		val argsMap = arguments as? Map<*, *>
-		ForegroundServiceStatus.setData(context, ForegroundServiceAction.API_UPDATE)
-		ForegroundTaskOptions.updateData(context, argsMap)
-		ForegroundTaskData.updateData(context, argsMap)
-		NotificationContent.updateData(context, argsMap)
+		ForegroundServiceStatus.setData(context, serviceId, ForegroundServiceAction.API_UPDATE)
+		ForegroundTaskOptions.updateData(context, serviceId, argsMap)
+		ForegroundTaskData.updateData(context, serviceId, argsMap)
+		NotificationContent.updateData(context, serviceId, argsMap)
 		// Use startService instead of startForegroundService because the service
 		// is already running in the foreground and we only need to deliver the
 		// update command. This avoids the startForeground() contract requirement.
@@ -70,18 +82,22 @@ class ForegroundServiceManager {
 	}
 
 	/** Stop the foreground service. */
-	fun stop(context: Context) {
-		if (!isRunningService()) {
+	fun stop(context: Context, serviceId: String) {
+		if (!isRunningService(serviceId)) {
 			throw ServiceNotStartedException()
 		}
 
-		val nIntent = Intent(context, ForegroundService::class.java)
-		ForegroundServiceStatus.setData(context, ForegroundServiceAction.API_STOP)
-		ForegroundServiceTypes.clearData(context)
-		NotificationOptions.clearData(context)
-		ForegroundTaskOptions.clearData(context)
-		ForegroundTaskData.clearData(context)
-		NotificationContent.clearData(context)
+		val cls = FlutterForegroundServiceRegistry.resolveClass(serviceId)
+			?: throw IllegalArgumentException("No service registered for id: $serviceId")
+
+		val nIntent = Intent(context, cls)
+		nIntent.putExtra(FlutterForegroundServiceBase.EXTRA_SERVICE_ID, serviceId)
+		ForegroundServiceStatus.setData(context, serviceId, ForegroundServiceAction.API_STOP)
+		ForegroundServiceTypes.clearData(context, serviceId)
+		NotificationOptions.clearData(context, serviceId)
+		ForegroundTaskOptions.clearData(context, serviceId)
+		ForegroundTaskData.clearData(context, serviceId)
+		NotificationContent.clearData(context, serviceId)
 		// Use startService instead of startForegroundService because the service
 		// is already running in the foreground and we only need to deliver the
 		// stop command. This avoids the startForeground() contract requirement.
@@ -89,12 +105,16 @@ class ForegroundServiceManager {
 	}
 
 	/** Send data to TaskHandler. */
-	fun sendData(data: Any?) {
+	fun sendData(serviceId: String, data: Any?) {
 		if (data != null) {
-			ForegroundService.sendData(data)
+			FlutterForegroundServiceBase.sendData(serviceId, data)
 		}
 	}
 
-	/** Returns whether the foreground service is running. */
-	fun isRunningService(): Boolean = ForegroundService.isRunningServiceState.value
+	/** Returns whether the foreground service with the given [serviceId] is running. */
+	fun isRunningService(serviceId: String): Boolean =
+		ForegroundServiceRuntime.isRunning(serviceId)
+
+	/** Returns the set of currently running service ids. */
+	fun runningServiceIds(): Set<String> = ForegroundServiceRuntime.runningIds()
 }

@@ -113,6 +113,32 @@ FlutterForegroundTask.init(
 
 For a full list of persisted keys and architecture details, see [android_shared_preferences_usage.md](documentation/android_shared_preferences_usage.md).
 
+**Multiple Services (Android)**:
+
+By default the library provides a single foreground service. If your app needs **multiple independent services** running simultaneously (e.g. a location tracker and a media player), you can register additional service classes and control each one independently from Dart using `FlutterForegroundTaskController`:
+
+```dart
+final locationCtrl = FlutterForegroundTaskController.of('locationTracker');
+locationCtrl.init(
+  androidNotificationOptions: AndroidNotificationOptions(
+    channelId: 'location_channel',
+    channelName: 'Location Tracker',
+  ),
+  iosNotificationOptions: const IOSNotificationOptions(),
+  foregroundTaskOptions: ForegroundTaskOptions(
+    eventAction: ForegroundTaskEventAction.repeat(5000),
+  ),
+);
+
+await locationCtrl.startService(
+  notificationTitle: 'Tracking',
+  notificationText: 'Running...',
+  callback: locationCallback,
+);
+```
+
+This requires a small Kotlin subclass and `AndroidManifest.xml` entry per service. The existing single-service API is fully unchanged. For the complete setup guide, see [multiple_services.md](documentation/multiple_services.md).
+
 ### :baby_chick: iOS
 
 You can also run `flutter_foreground_task` on the iOS platform. However, it has the following limitations.

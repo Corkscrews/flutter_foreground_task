@@ -2,6 +2,7 @@ package com.pravera.flutter_foreground_task.models
 
 import android.content.Context
 import com.pravera.flutter_foreground_task.PreferencesKey as PrefsKey
+import com.pravera.flutter_foreground_task.service.FlutterForegroundServiceRegistry
 import com.pravera.flutter_foreground_task.storage.ForegroundTaskStorageProvider
 import org.json.JSONArray
 import org.json.JSONObject
@@ -14,9 +15,9 @@ data class NotificationContent(
         val initialRoute: String?
 ) {
     companion object {
-        fun getData(context: Context): NotificationContent {
+        fun getData(context: Context, serviceId: String = FlutterForegroundServiceRegistry.DEFAULT_ID): NotificationContent {
             val prefs = ForegroundTaskStorageProvider.getPreferences(
-                context, PrefsKey.NOTIFICATION_OPTIONS_PREFS)
+                context, serviceId, PrefsKey.NOTIFICATION_OPTIONS_PREFS)
 
             val title = prefs.getString(PrefsKey.NOTIFICATION_CONTENT_TITLE, null) ?: ""
             val text = prefs.getString(PrefsKey.NOTIFICATION_CONTENT_TEXT, null) ?: ""
@@ -48,9 +49,9 @@ data class NotificationContent(
             )
         }
 
-        fun setData(context: Context, map: Map<*, *>?) {
+        fun setData(context: Context, serviceId: String = FlutterForegroundServiceRegistry.DEFAULT_ID, map: Map<*, *>?) {
             val prefs = ForegroundTaskStorageProvider.getPreferences(
-                context, PrefsKey.NOTIFICATION_OPTIONS_PREFS)
+                context, serviceId, PrefsKey.NOTIFICATION_OPTIONS_PREFS)
 
             val title = map?.get(PrefsKey.NOTIFICATION_CONTENT_TITLE) as? String ?: ""
             val text = map?.get(PrefsKey.NOTIFICATION_CONTENT_TEXT) as? String ?: ""
@@ -79,9 +80,9 @@ data class NotificationContent(
             }
         }
 
-        fun updateData(context: Context, map: Map<*, *>?) {
+        fun updateData(context: Context, serviceId: String = FlutterForegroundServiceRegistry.DEFAULT_ID, map: Map<*, *>?) {
             val prefs = ForegroundTaskStorageProvider.getPreferences(
-                context, PrefsKey.NOTIFICATION_OPTIONS_PREFS)
+                context, serviceId, PrefsKey.NOTIFICATION_OPTIONS_PREFS)
 
             val title = map?.get(PrefsKey.NOTIFICATION_CONTENT_TITLE) as? String
             val text = map?.get(PrefsKey.NOTIFICATION_CONTENT_TEXT) as? String
@@ -110,9 +111,9 @@ data class NotificationContent(
             }
         }
 
-        fun clearData(context: Context) {
+        fun clearData(context: Context, serviceId: String = FlutterForegroundServiceRegistry.DEFAULT_ID) {
             val prefs = ForegroundTaskStorageProvider.getPreferences(
-                context, PrefsKey.NOTIFICATION_OPTIONS_PREFS)
+                context, serviceId, PrefsKey.NOTIFICATION_OPTIONS_PREFS)
 
             with(prefs.edit()) {
                 clear()

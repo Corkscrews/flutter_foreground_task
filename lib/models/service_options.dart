@@ -10,7 +10,8 @@ import 'notification_options.dart';
 
 class ServiceStartOptions {
   const ServiceStartOptions({
-    this.serviceId,
+    this.serviceId = 'default',
+    this.notificationId,
     this.serviceTypes,
     required this.androidNotificationOptions,
     required this.iosNotificationOptions,
@@ -23,7 +24,8 @@ class ServiceStartOptions {
     this.callback,
   });
 
-  final int? serviceId;
+  final String serviceId;
+  final int? notificationId;
   final List<ForegroundServiceTypes>? serviceTypes;
   final AndroidNotificationOptions androidNotificationOptions;
   final IOSNotificationOptions iosNotificationOptions;
@@ -47,6 +49,10 @@ class ServiceStartOptions {
       'initialRoute': notificationInitialRoute,
     };
 
+    if (notificationId != null) {
+      json['notificationId'] = notificationId;
+    }
+
     if (platform.isAndroid) {
       json.addAll(androidNotificationOptions.toJson());
     } else if (platform.isIOS) {
@@ -64,6 +70,7 @@ class ServiceStartOptions {
 
 class ServiceUpdateOptions {
   const ServiceUpdateOptions({
+    this.serviceId = 'default',
     required this.foregroundTaskOptions,
     required this.notificationContentTitle,
     required this.notificationContentText,
@@ -73,6 +80,7 @@ class ServiceUpdateOptions {
     this.callback,
   });
 
+  final String serviceId;
   final ForegroundTaskOptions? foregroundTaskOptions;
   final String? notificationContentTitle;
   final String? notificationContentText;
@@ -83,6 +91,7 @@ class ServiceUpdateOptions {
 
   Map<String, dynamic> toJson(Platform platform) {
     final Map<String, dynamic> json = {
+      'serviceId': serviceId,
       'notificationContentTitle': notificationContentTitle,
       'notificationContentText': notificationContentText,
       'icon': notificationIcon?.toJson(),

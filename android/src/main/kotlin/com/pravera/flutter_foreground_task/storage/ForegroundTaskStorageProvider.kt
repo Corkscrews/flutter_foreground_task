@@ -2,6 +2,7 @@ package com.pravera.flutter_foreground_task.storage
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.pravera.flutter_foreground_task.service.FlutterForegroundServiceRegistry
 
 /**
  * Provides [SharedPreferences] instances for the library's named preference
@@ -28,10 +29,25 @@ object ForegroundTaskStorageProvider {
     }
 
     /**
-     * Returns a [SharedPreferences] instance for the given logical [name].
-     * The actual file name is `prefix + name`.
+     * Returns a [SharedPreferences] instance for the given logical [name],
+     * scoped to the given [serviceId].
+     *
+     * For the default service id the on-disk file name is unchanged from the
+     * legacy single-service layout (`prefix + name`). For any other id it
+     * becomes `prefix + serviceId + "." + name`, giving each service fully
+     * isolated storage.
+     */
+    fun getPreferences(context: Context, serviceId: String, name: String): SharedPreferences {
+        val scoped = if (serviceId == FlutterForegroundServiceRegistry.DEFAULT_ID) name
+                     else "$serviceId.$name"
+        return context.getSharedPreferences(prefix + scoped, Context.MODE_PRIVATE)
+    }
+
+    /**
+     * Legacy overload that targets the default service id.
+     * Kept for backward compatibility with callers that don't need multi-service support.
      */
     fun getPreferences(context: Context, name: String): SharedPreferences {
-        return context.getSharedPreferences(prefix + name, Context.MODE_PRIVATE)
+        return getPreferences(context, FlutterForegroundServiceRegistry.DEFAULT_ID, name)
     }
 }

@@ -79,21 +79,30 @@ All key constants are defined in `PreferencesKey.kt`.
 |---|---|---|
 | *(permission string)* | `String` | Previous grant/deny result for permanent-denial detection |
 
+## Multi-service scoping
+
+When using [multiple services](multiple_services.md), each service id gets its own set of preference files. The file name is constructed as:
+
+- **Default service (`"default"`):** `prefix + name` — e.g. `com.pravera.flutter_foreground_task.prefs.NOTIFICATION_OPTIONS`. This is identical to the legacy single-service layout, so existing installs keep their data with zero migration.
+- **Custom service id:** `prefix + serviceId + "." + name` — e.g. `com.pravera.flutter_foreground_task.prefs.locationTracker.NOTIFICATION_OPTIONS`.
+
+This isolation is handled by `ForegroundTaskStorageProvider.getPreferences(context, serviceId, name)`. The legacy two-argument overload `getPreferences(context, name)` defaults to `"default"` for backward compatibility.
+
 ## Architecture
 
-All persistence goes through model companion objects (`getData`, `setData`, `updateData`, `clearData`) backed by a `ForegroundTaskStorageProvider`. The provider returns `SharedPreferences` instances for each named file and can be reconfigured with a custom prefix from Dart.
+All persistence goes through model companion objects (`getData`, `setData`, `updateData`, `clearData`) backed by a `ForegroundTaskStorageProvider`. The provider returns `SharedPreferences` instances for each named file and can be reconfigured with a custom prefix from Dart. All model companions accept an optional `serviceId` parameter (defaulting to `"default"`) to scope reads and writes.
 
 ```
 Dart (AndroidNotificationOptions)
-  └─ method channel ──► ForegroundServiceManager.start()
-                            └─ Model.setData(context, args)
-                                  └─ ForegroundTaskStorageProvider.getPreferences(context, name)
-                                        └─ context.getSharedPreferences(name, MODE_PRIVATE)
+  └─ method channel ──► ForegroundServiceManager.start(serviceId, ...)
+                            └─ Model.setData(context, serviceId, args)
+                                  └─ ForegroundTaskStorageProvider.getPreferences(context, serviceId, name)
+                                        └─ context.getSharedPreferences(scopedName, MODE_PRIVATE)
 ```
 
 Direct `SharedPreferences` reads also occur in:
-- `ForegroundService.onStartCommand` -- reads `stopWithTask` to install visibility tracking
-- `ForegroundServiceUtils.isSetStopWithTaskFlag` -- reads `stopWithTask` for reboot/restart receivers
+- `FlutterForegroundServiceBase.onStartCommand` -- reads `stopWithTask` to install visibility tracking (inherited by `ForegroundService` and any user subclass)
+- `ForegroundServiceUtils.isSetStopWithTaskFlag` -- reads `stopWithTask` for reboot/restart receivers (now takes a `serviceId` argument)
 
 ## Comparison with iOS
 

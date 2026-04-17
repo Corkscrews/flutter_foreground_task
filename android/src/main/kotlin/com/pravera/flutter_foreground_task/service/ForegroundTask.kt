@@ -25,6 +25,7 @@ import kotlinx.coroutines.withContext
 
 class ForegroundTask(
     context: Context,
+    private val serviceId: String,
     private val serviceStatus: ForegroundServiceStatus,
     private val taskData: ForegroundTaskData,
     private var taskEventAction: ForegroundTaskEventAction,
@@ -33,6 +34,7 @@ class ForegroundTask(
     companion object {
         private val TAG = ForegroundTask::class.java.simpleName
 
+        private const val ACTION_SERVICE_ID_SET = "onServiceIdSet"
         private const val ACTION_TASK_START = "onStart"
         private const val ACTION_TASK_REPEAT_EVENT = "onRepeatEvent"
         private const val ACTION_TASK_DESTROY = "onDestroy"
@@ -87,6 +89,12 @@ class ForegroundTask(
                 } else {
                     FlutterForegroundTaskStarter.SYSTEM
                 }
+
+                // Inform the Dart isolate of this task's service id so that
+                // FlutterForegroundTask.sendDataToMain routes to the correct
+                // communication port. Method channel calls are delivered in
+                // order, so this always arrives before ACTION_TASK_START.
+                backgroundChannel.invokeMethod(ACTION_SERVICE_ID_SET, serviceId)
 
                 backgroundChannel.invokeMethod(ACTION_TASK_START, starter.ordinal) {
                     runIfNotDestroyed {
