@@ -30,6 +30,13 @@ class ForegroundServiceManager {
 		val cls = FlutterForegroundServiceRegistry.resolveClass(serviceId)
 			?: throw IllegalArgumentException("No service registered for id: $serviceId")
 
+		if (!FlutterForegroundServiceRegistry.isServiceDeclaredInManifest(context, serviceId)) {
+			throw IllegalStateException(
+				"Service class ${cls.name} for id \"$serviceId\" is not declared in AndroidManifest.xml. " +
+				"Add a <service android:name=\"${cls.name}\" .../> entry to your manifest."
+			)
+		}
+
 		val nIntent = Intent(context, cls)
 		nIntent.putExtra(FlutterForegroundServiceBase.EXTRA_SERVICE_ID, serviceId)
 		val argsMap = arguments as? Map<*, *>

@@ -73,6 +73,10 @@ class RestartReceiver : BroadcastReceiver() {
 		val serviceId = intent?.getStringExtra(FlutterForegroundServiceBase.EXTRA_SERVICE_ID)
 			?: FlutterForegroundServiceRegistry.DEFAULT_ID
 
+		if (!FlutterForegroundServiceRegistry.isServiceDeclaredInManifest(context, serviceId)) {
+			return
+		}
+
 		val serviceStatus = ForegroundServiceStatus.getData(context, serviceId)
 		if (serviceStatus.isCorrectlyStopped()) {
 			return

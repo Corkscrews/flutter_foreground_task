@@ -47,27 +47,34 @@ class LocationTrackerService : FlutterForegroundServiceBase() {
 
 ### 2. Declare the service in AndroidManifest.xml
 
-Add a `<service>` entry for your new class alongside the existing default one.
+Add a `<service>` entry for each service class you intend to use.
+
+The default `ForegroundService` entry is **optional**: if your app only
+uses custom service subclasses, you can omit it entirely. The library
+validates the manifest before starting any service — if a service class
+is not declared, `startService` will throw with a clear error message
+instead of crashing, and `RebootReceiver` / `RestartReceiver` will
+silently skip it.
 
 Each foreground service type requires a matching permission. Make sure the
 appropriate `FOREGROUND_SERVICE_*` permission is declared in the manifest for
-every type you use (the same rules as the default service apply here):
+every type you use:
 
 ```xml
 <!-- required for *every* foreground service -->
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
 
-<!-- permission for the default service's type -->
-<uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
-
 <!-- permission for the additional service's type -->
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
 
-<!-- The default service (unchanged) -->
+<!-- Only include the default service if you actually use it.
+     Omit this block if you only use custom service subclasses. -->
+<!--
 <service
     android:name="com.pravera.flutter_foreground_task.service.ForegroundService"
     android:foregroundServiceType="dataSync"
     android:exported="false" />
+-->
 
 <!-- Your additional service -->
 <service
@@ -110,6 +117,11 @@ Make sure your `AndroidManifest.xml` references this Application class:
 > automatically inside `FlutterForegroundServiceRegistry`'s static
 > initializer, so it is available even at cold boot (before any Flutter
 > engine attaches). You do not need to register it yourself.
+>
+> However, the default service **will only be started** if it is also
+> declared as a `<service>` in your `AndroidManifest.xml`. If your app
+> exclusively uses custom service subclasses, you can safely omit the
+> default entry from the manifest.
 
 ### 4. Use FlutterForegroundTaskController from Dart
 
@@ -235,5 +247,6 @@ The single-argument overload targets the default service for backward compatibil
 
 - **Android only.** iOS does not support multiple simultaneous foreground services. The multi-service controller can still be used on iOS for organizational purposes, but only one service can run at a time.
 - Each additional service requires writing a small Kotlin class and registering it in `Application.onCreate()`.
-- The `RebootReceiver` iterates all registered service ids on boot/package-replaced. Each id is independently evaluated for `autoRunOnBoot` / `autoRunOnMyPackageReplaced`. The default id is available even before any Flutter engine attaches because it is registered in the registry's static initializer.
-- Restart alarms are scoped by service id and use distinct PendingIntent request codes derived from the id's hash code.
+- The `RebootReceiver` iterates all registered service ids on boot/package-replaced but **skips any id whose service class is not declared in the manifest**. Each remaining id is independently evaluated for `autoRunOnBoot` / `autoRunOnMyPackageReplaced`.
+- Restart alarms are scoped by service id and use distinct PendingIntent request codes derived from the id's hash code. `RestartReceiver` also validates the manifest before restarting.
+- Calling `startService` for a service id whose class is not in the manifest will throw an `IllegalStateException` with a message explaining which `<service>` entry is missing.

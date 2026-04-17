@@ -30,6 +30,9 @@ class RebootReceiver : BroadcastReceiver() {
         if (context == null || intent == null) return
 
         for (serviceId in FlutterForegroundServiceRegistry.registeredIds()) {
+            if (!FlutterForegroundServiceRegistry.isServiceDeclaredInManifest(context, serviceId)) {
+                continue
+            }
             handleServiceId(context, intent, serviceId)
         }
     }
