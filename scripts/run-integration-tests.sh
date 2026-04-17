@@ -51,6 +51,7 @@ cd /app/example
 flutter pub get
 
 echo "==> Running connectedAndroidTest…"
+cd /app/example/android
 ./gradlew :app:connectedAndroidTest --stacktrace
 
 echo "==> Integration tests finished successfully."

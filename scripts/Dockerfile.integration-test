@@ -28,7 +28,10 @@ RUN mkdir -p ${ANDROID_SDK_ROOT}/cmdline-tools \
     && sdkmanager --install \
         "platform-tools" \
         "platforms;android-34" \
+        "platforms;android-35" \
+        "platforms;android-36" \
         "build-tools;34.0.0" \
+        "build-tools;35.0.0" \
         "system-images;android-34;google_apis;x86_64" \
         "emulator"
 
