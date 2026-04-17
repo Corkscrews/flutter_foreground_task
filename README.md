@@ -654,6 +654,34 @@ Go [here](./documentation/ios_continued_processing_task.md) to set up iOS 26+ `B
 > [!WARNING]
 > `BGContinuedProcessingTask` requires **Xcode 26+** (Swift 6.2+). If you configure `IOSContinuedProcessingTaskOptions` but build with an older Xcode, the plugin will raise a fatal error at runtime. Either upgrade Xcode or leave the `continuedProcessingTask` option as `null`. See the [continued processing task documentation](./documentation/ios_continued_processing_task.md#xcode-version-requirement) for details.
 
+## Running Integration Tests Locally
+
+The repository includes Android instrumented tests that exercise the native `ForegroundService` lifecycle on a real emulator inside a Docker container. KVM hardware acceleration is required, so a **Linux host** (or a VM with nested virtualisation enabled) is needed.
+
+### Prerequisites
+
+* Docker installed and running
+* `/dev/kvm` accessible to the current user (verify with `ls -l /dev/kvm`)
+
+### Build & run
+
+```bash
+# Build the Docker image (first run downloads ~10 GB of SDK/emulator images)
+docker build -t fft-integration -f scripts/Dockerfile.integration-test .
+
+# Run the tests — KVM passthrough is mandatory
+docker run --device /dev/kvm fft-integration
+```
+
+The container boots a headless Android 14 (API 34) emulator, installs the example app + test APK, and executes the Kotlin instrumented tests via `./gradlew :app:connectedAndroidTest`. Test results are printed to stdout; the exit code reflects pass/fail.
+
+### macOS / Windows
+
+KVM is Linux-only. On macOS or Windows you can either:
+
+* Run the Docker command inside a Linux VM that exposes `/dev/kvm` (e.g. using UTM or WSL 2 with nested virtualisation).
+* Skip Docker and run the emulator + tests natively: start an `x86_64` AVD, then execute `cd example && ./gradlew :app:connectedAndroidTest`.
+
 ## Support
 
 If you find any bugs or issues while using the plugin, please register an issues on [GitHub](https://github.com/Dev-hwang/flutter_foreground_task/issues). You can also contact us at <hwj930513@naver.com>.
