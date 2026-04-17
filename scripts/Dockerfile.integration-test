@@ -23,11 +23,9 @@ RUN mkdir -p ${ANDROID_SDK_ROOT}/cmdline-tools \
        https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip \
     && unzip -q /tmp/cmdline-tools.zip -d ${ANDROID_SDK_ROOT}/cmdline-tools \
     && mv ${ANDROID_SDK_ROOT}/cmdline-tools/cmdline-tools ${ANDROID_SDK_ROOT}/cmdline-tools/latest \
-    && rm /tmp/cmdline-tools.zip
-
-RUN yes | sdkmanager --licenses > /dev/null 2>&1
-
-RUN sdkmanager --install \
+    && rm /tmp/cmdline-tools.zip \
+    && yes | sdkmanager --licenses > /dev/null 2>&1 \
+    && sdkmanager --install \
         "platform-tools" \
         "platforms;android-34" \
         "build-tools;34.0.0" \

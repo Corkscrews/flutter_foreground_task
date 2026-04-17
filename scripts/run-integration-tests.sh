@@ -19,6 +19,7 @@ cleanup() {
     echo "==> Shutting down emulator (pid ${EMULATOR_PID})…"
     kill "${EMULATOR_PID}" 2>/dev/null || true
     wait "${EMULATOR_PID}" 2>/dev/null || true
+    return 0
 }
 trap cleanup EXIT
 
@@ -29,12 +30,12 @@ echo "==> Waiting for boot_completed (timeout ${BOOT_TIMEOUT}s)…"
 elapsed=0
 while true; do
     boot_flag=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || echo "")
-    if [ "$boot_flag" = "1" ]; then
+    if [[ "$boot_flag" = "1" ]]; then
         echo "    Boot completed after ~${elapsed}s."
         break
     fi
-    if [ "$elapsed" -ge "$BOOT_TIMEOUT" ]; then
-        echo "ERROR: Emulator did not finish booting within ${BOOT_TIMEOUT}s."
+    if [[ "$elapsed" -ge "$BOOT_TIMEOUT" ]]; then
+        echo "ERROR: Emulator did not finish booting within ${BOOT_TIMEOUT}s." >&2
         exit 1
     fi
     sleep "$POLL_INTERVAL"
