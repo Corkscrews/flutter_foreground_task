@@ -13,7 +13,7 @@ struct NotificationOptions {
   let continuedProcessingTask: ContinuedProcessingTaskOptions?
   
   static func getData() -> NotificationOptions {
-    let prefs = UserDefaults.standard
+    let prefs = ForegroundTaskStorageProvider.current
     
     let showNotification = prefs.bool(forKey: SHOW_NOTIFICATION)
     let playSound = prefs.bool(forKey: PLAY_SOUND)
@@ -27,7 +27,7 @@ struct NotificationOptions {
   }
   
   static func setData(args: Dictionary<String, Any>) {
-    let prefs = UserDefaults.standard
+    let prefs = ForegroundTaskStorageProvider.current
     
     let showNotification = args[SHOW_NOTIFICATION] as? Bool ?? false
     let playSound = args[PLAY_SOUND] as? Bool ?? false
@@ -39,7 +39,7 @@ struct NotificationOptions {
   }
   
   static func clearData() {
-    let prefs = UserDefaults.standard
+    let prefs = ForegroundTaskStorageProvider.current
     prefs.removeObject(forKey: SHOW_NOTIFICATION)
     prefs.removeObject(forKey: PLAY_SOUND)
     
@@ -56,7 +56,7 @@ struct ContinuedProcessingTaskOptions {
   let submissionStrategy: String
 
   static func getData() -> ContinuedProcessingTaskOptions? {
-    let prefs = UserDefaults.standard
+    let prefs = ForegroundTaskStorageProvider.current
     guard
       let dict = prefs.dictionary(forKey: CONTINUED_PROCESSING_TASK),
       let identifier = dict[CONTINUED_PROCESSING_TASK_IDENTIFIER] as? String,
@@ -75,7 +75,7 @@ struct ContinuedProcessingTaskOptions {
   }
 
   static func setData(args: Dictionary<String, Any>) {
-    let prefs = UserDefaults.standard
+    let prefs = ForegroundTaskStorageProvider.current
     if let taskArgs = args[CONTINUED_PROCESSING_TASK] as? Dictionary<String, Any> {
       var persisted: [String: Any] = [:]
       if let identifier = taskArgs[CONTINUED_PROCESSING_TASK_IDENTIFIER] as? String {
@@ -97,7 +97,7 @@ struct ContinuedProcessingTaskOptions {
   }
 
   static func clearData() {
-    let prefs = UserDefaults.standard
+    let prefs = ForegroundTaskStorageProvider.current
     prefs.removeObject(forKey: CONTINUED_PROCESSING_TASK)
   }
 }

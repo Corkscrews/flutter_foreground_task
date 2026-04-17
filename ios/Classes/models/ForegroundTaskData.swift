@@ -11,7 +11,7 @@ struct ForegroundTaskData {
   let callbackHandle: Int64?
   
   static func getData() -> ForegroundTaskData {
-    let prefs = UserDefaults.standard
+    let prefs = ForegroundTaskStorageProvider.current
     
     let callbackHandle = prefs.object(forKey: CALLBACK_HANDLE) as? Int64
     
@@ -19,7 +19,7 @@ struct ForegroundTaskData {
   }
   
   static func setData(args: Dictionary<String, Any>) {
-    let prefs = UserDefaults.standard
+    let prefs = ForegroundTaskStorageProvider.current
     
     prefs.removeObject(forKey: CALLBACK_HANDLE)
     if let callbackHandle = args[CALLBACK_HANDLE] as? Int64 {
@@ -28,7 +28,7 @@ struct ForegroundTaskData {
   }
   
   static func updateData(args: Dictionary<String, Any>) {
-    let prefs = UserDefaults.standard
+    let prefs = ForegroundTaskStorageProvider.current
     
     if let callbackHandle = args[CALLBACK_HANDLE] as? Int64 {
       prefs.set(callbackHandle, forKey: CALLBACK_HANDLE)
@@ -36,7 +36,7 @@ struct ForegroundTaskData {
   }
   
   static func clearData() {
-    let prefs = UserDefaults.standard
+    let prefs = ForegroundTaskStorageProvider.current
     prefs.removeObject(forKey: CALLBACK_HANDLE)
   }
 }

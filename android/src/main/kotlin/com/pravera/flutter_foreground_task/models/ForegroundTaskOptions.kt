@@ -3,6 +3,7 @@ package com.pravera.flutter_foreground_task.models
 import android.content.Context
 import org.json.JSONObject
 import com.pravera.flutter_foreground_task.PreferencesKey as PrefsKey
+import com.pravera.flutter_foreground_task.storage.ForegroundTaskStorageProvider
 
 data class ForegroundTaskOptions(
     val eventAction: ForegroundTaskEventAction,
@@ -15,8 +16,8 @@ data class ForegroundTaskOptions(
 ) {
     companion object {
         fun getData(context: Context): ForegroundTaskOptions {
-            val prefs = context.getSharedPreferences(
-                PrefsKey.FOREGROUND_TASK_OPTIONS_PREFS, Context.MODE_PRIVATE)
+            val prefs = ForegroundTaskStorageProvider.getPreferences(
+                context, PrefsKey.FOREGROUND_TASK_OPTIONS_PREFS)
 
             val eventActionJsonString = prefs.getString(PrefsKey.TASK_EVENT_ACTION, null)
             val eventAction: ForegroundTaskEventAction = if (eventActionJsonString != null) {
@@ -55,8 +56,8 @@ data class ForegroundTaskOptions(
         }
 
         fun setData(context: Context, map: Map<*, *>?) {
-            val prefs = context.getSharedPreferences(
-                PrefsKey.FOREGROUND_TASK_OPTIONS_PREFS, Context.MODE_PRIVATE)
+            val prefs = ForegroundTaskStorageProvider.getPreferences(
+                context, PrefsKey.FOREGROUND_TASK_OPTIONS_PREFS)
 
             val eventActionJson = map?.get(PrefsKey.TASK_EVENT_ACTION) as? Map<*, *>
             var eventActionJsonString: String? = null
@@ -84,8 +85,8 @@ data class ForegroundTaskOptions(
         }
 
         fun updateData(context: Context, map: Map<*, *>?) {
-            val prefs = context.getSharedPreferences(
-                PrefsKey.FOREGROUND_TASK_OPTIONS_PREFS, Context.MODE_PRIVATE)
+            val prefs = ForegroundTaskStorageProvider.getPreferences(
+                context, PrefsKey.FOREGROUND_TASK_OPTIONS_PREFS)
 
             val eventActionJson = map?.get(PrefsKey.TASK_EVENT_ACTION) as? Map<*, *>
             var eventActionJsonString: String? = null
@@ -113,8 +114,8 @@ data class ForegroundTaskOptions(
         }
 
         fun clearData(context: Context) {
-            val prefs = context.getSharedPreferences(
-                PrefsKey.FOREGROUND_TASK_OPTIONS_PREFS, Context.MODE_PRIVATE)
+            val prefs = ForegroundTaskStorageProvider.getPreferences(
+                context, PrefsKey.FOREGROUND_TASK_OPTIONS_PREFS)
 
             with(prefs.edit()) {
                 clear()

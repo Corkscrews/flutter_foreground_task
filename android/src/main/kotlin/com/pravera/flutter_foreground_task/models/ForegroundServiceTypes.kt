@@ -4,12 +4,13 @@ import android.content.Context
 import android.content.pm.ServiceInfo
 import android.os.Build
 import com.pravera.flutter_foreground_task.PreferencesKey
+import com.pravera.flutter_foreground_task.storage.ForegroundTaskStorageProvider
 
 data class ForegroundServiceTypes(val value: Int) {
     companion object {
         fun getData(context: Context): ForegroundServiceTypes {
-            val prefs = context.getSharedPreferences(
-                PreferencesKey.FOREGROUND_SERVICE_TYPES_PREFS, Context.MODE_PRIVATE)
+            val prefs = ForegroundTaskStorageProvider.getPreferences(
+                context, PreferencesKey.FOREGROUND_SERVICE_TYPES_PREFS)
 
             val value = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 prefs.getInt(PreferencesKey.FOREGROUND_SERVICE_TYPES, ServiceInfo.FOREGROUND_SERVICE_TYPE_MANIFEST)
@@ -21,8 +22,8 @@ data class ForegroundServiceTypes(val value: Int) {
         }
 
         fun setData(context: Context, map: Map<*, *>?) {
-            val prefs = context.getSharedPreferences(
-                PreferencesKey.FOREGROUND_SERVICE_TYPES_PREFS, Context.MODE_PRIVATE)
+            val prefs = ForegroundTaskStorageProvider.getPreferences(
+                context, PreferencesKey.FOREGROUND_SERVICE_TYPES_PREFS)
 
             var value = 0
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -46,8 +47,8 @@ data class ForegroundServiceTypes(val value: Int) {
         }
 
         fun clearData(context: Context) {
-            val prefs = context.getSharedPreferences(
-                PreferencesKey.FOREGROUND_SERVICE_TYPES_PREFS, Context.MODE_PRIVATE)
+            val prefs = ForegroundTaskStorageProvider.getPreferences(
+                context, PreferencesKey.FOREGROUND_SERVICE_TYPES_PREFS)
 
             with(prefs.edit()) {
                 clear()

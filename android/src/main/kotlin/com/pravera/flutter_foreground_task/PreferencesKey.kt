@@ -7,21 +7,19 @@ package com.pravera.flutter_foreground_task
  * @version 1.0
  */
 object PreferencesKey {
-    private const val prefix = "com.pravera.flutter_foreground_task.prefs."
-
     // permissions
-    const val NOTIFICATION_PERMISSION_STATUS_PREFS = prefix + "NOTIFICATION_PERMISSION_STATUS"
+    const val NOTIFICATION_PERMISSION_STATUS_PREFS = "NOTIFICATION_PERMISSION_STATUS"
 
     // service status
-    const val FOREGROUND_SERVICE_STATUS_PREFS = prefix + "FOREGROUND_SERVICE_STATUS"
+    const val FOREGROUND_SERVICE_STATUS_PREFS = "FOREGROUND_SERVICE_STATUS"
     const val FOREGROUND_SERVICE_ACTION = "foregroundServiceAction"
 
     // service types
-    const val FOREGROUND_SERVICE_TYPES_PREFS = prefix + "FOREGROUND_SERVICE_TYPES"
+    const val FOREGROUND_SERVICE_TYPES_PREFS = "FOREGROUND_SERVICE_TYPES"
     const val FOREGROUND_SERVICE_TYPES = "serviceTypes"
 
     // notification options
-    const val NOTIFICATION_OPTIONS_PREFS = prefix + "NOTIFICATION_OPTIONS"
+    const val NOTIFICATION_OPTIONS_PREFS = "NOTIFICATION_OPTIONS"
     const val SERVICE_ID = "serviceId"
     const val NOTIFICATION_ID = "notificationId"
     const val NOTIFICATION_CHANNEL_ID = "notificationChannelId"
@@ -44,7 +42,7 @@ object PreferencesKey {
     const val NOTIFICATION_INITIAL_ROUTE = "initialRoute"
 
     // task options
-    const val FOREGROUND_TASK_OPTIONS_PREFS = prefix + "FOREGROUND_TASK_OPTIONS"
+    const val FOREGROUND_TASK_OPTIONS_PREFS = "FOREGROUND_TASK_OPTIONS"
     const val TASK_EVENT_ACTION = "taskEventAction" // new
     const val INTERVAL = "interval" // deprecated
     const val IS_ONCE_EVENT = "isOnceEvent" // deprecated

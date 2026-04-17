@@ -19,6 +19,7 @@ import com.pravera.flutter_foreground_task.RequestCode
 import com.pravera.flutter_foreground_task.models.*
 import com.pravera.flutter_foreground_task.utils.*
 import com.pravera.flutter_foreground_task.PreferencesKey as PrefsKey
+import com.pravera.flutter_foreground_task.storage.ForegroundTaskStorageProvider
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -126,7 +127,7 @@ class ForegroundService : Service() {
         isTimeout = false
         loadDataFromPreferences()
 
-        val prefs = getSharedPreferences(PrefsKey.FOREGROUND_TASK_OPTIONS_PREFS, Context.MODE_PRIVATE)
+        val prefs = ForegroundTaskStorageProvider.getPreferences(this, PrefsKey.FOREGROUND_TASK_OPTIONS_PREFS)
         if (prefs.contains(PrefsKey.STOP_WITH_TASK) && prefs.getBoolean(PrefsKey.STOP_WITH_TASK, false)) {
             (application as? Application)?.let {
                 TrackVisibilityUtils.install(it) {

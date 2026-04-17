@@ -13,7 +13,7 @@ struct NotificationContent {
   let buttons: Array<NotificationButton>
   
   static func getData() -> NotificationContent {
-    let prefs = UserDefaults.standard
+    let prefs = ForegroundTaskStorageProvider.current
     
     let title = prefs.string(forKey: NOTIFICATION_CONTENT_TITLE) ?? ""
     let text = prefs.string(forKey: NOTIFICATION_CONTENT_TEXT) ?? ""
@@ -33,7 +33,7 @@ struct NotificationContent {
   }
   
   static func setData(args: Dictionary<String, Any>) {
-    let prefs = UserDefaults.standard
+    let prefs = ForegroundTaskStorageProvider.current
     
     let title = args[NOTIFICATION_CONTENT_TITLE] as? String ?? ""
     prefs.set(title, forKey: NOTIFICATION_CONTENT_TITLE)
@@ -51,7 +51,7 @@ struct NotificationContent {
   }
   
   static func updateData(args: Dictionary<String, Any>) {
-    let prefs = UserDefaults.standard
+    let prefs = ForegroundTaskStorageProvider.current
     
     if let title = args[NOTIFICATION_CONTENT_TITLE] as? String {
       prefs.set(title, forKey: NOTIFICATION_CONTENT_TITLE)
@@ -71,7 +71,7 @@ struct NotificationContent {
   }
   
   static func clearData() {
-    let prefs = UserDefaults.standard
+    let prefs = ForegroundTaskStorageProvider.current
     prefs.removeObject(forKey: NOTIFICATION_CONTENT_TITLE)
     prefs.removeObject(forKey: NOTIFICATION_CONTENT_TEXT)
     prefs.removeObject(forKey: NOTIFICATION_CONTENT_BUTTONS)

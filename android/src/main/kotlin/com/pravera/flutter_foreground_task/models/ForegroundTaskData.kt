@@ -2,12 +2,13 @@ package com.pravera.flutter_foreground_task.models
 
 import android.content.Context
 import com.pravera.flutter_foreground_task.PreferencesKey as PrefsKey
+import com.pravera.flutter_foreground_task.storage.ForegroundTaskStorageProvider
 
 data class ForegroundTaskData(val callbackHandle: Long?) {
     companion object {
         fun getData(context: Context): ForegroundTaskData {
-            val prefs = context.getSharedPreferences(
-                PrefsKey.FOREGROUND_TASK_OPTIONS_PREFS, Context.MODE_PRIVATE)
+            val prefs = ForegroundTaskStorageProvider.getPreferences(
+                context, PrefsKey.FOREGROUND_TASK_OPTIONS_PREFS)
 
             val callbackHandle = if (prefs.contains(PrefsKey.CALLBACK_HANDLE)) {
                 prefs.getLong(PrefsKey.CALLBACK_HANDLE, 0L)
@@ -19,8 +20,8 @@ data class ForegroundTaskData(val callbackHandle: Long?) {
         }
 
         fun setData(context: Context, map: Map<*, *>?) {
-            val prefs = context.getSharedPreferences(
-                PrefsKey.FOREGROUND_TASK_OPTIONS_PREFS, Context.MODE_PRIVATE)
+            val prefs = ForegroundTaskStorageProvider.getPreferences(
+                context, PrefsKey.FOREGROUND_TASK_OPTIONS_PREFS)
 
             val callbackHandle = "${map?.get(PrefsKey.CALLBACK_HANDLE)}".toLongOrNull()
 
@@ -32,8 +33,8 @@ data class ForegroundTaskData(val callbackHandle: Long?) {
         }
 
         fun updateData(context: Context, map: Map<*, *>?) {
-            val prefs = context.getSharedPreferences(
-                PrefsKey.FOREGROUND_TASK_OPTIONS_PREFS, Context.MODE_PRIVATE)
+            val prefs = ForegroundTaskStorageProvider.getPreferences(
+                context, PrefsKey.FOREGROUND_TASK_OPTIONS_PREFS)
 
             val callbackHandle = "${map?.get(PrefsKey.CALLBACK_HANDLE)}".toLongOrNull()
 
@@ -44,8 +45,8 @@ data class ForegroundTaskData(val callbackHandle: Long?) {
         }
 
         fun clearData(context: Context) {
-            val prefs = context.getSharedPreferences(
-                PrefsKey.FOREGROUND_TASK_OPTIONS_PREFS, Context.MODE_PRIVATE)
+            val prefs = ForegroundTaskStorageProvider.getPreferences(
+                context, PrefsKey.FOREGROUND_TASK_OPTIONS_PREFS)
 
             with(prefs.edit()) {
                 clear()
