@@ -18,7 +18,10 @@ class BackgroundServiceManager: NSObject {
       guard let args = arguments as? Dictionary<String, Any> else {
         throw ServiceError.ServiceArgumentNullException
       }
-      
+
+      let suiteName = args["storageSuiteName"] as? String
+      ForegroundTaskStorageProvider.configure(suiteName: suiteName)
+
       BackgroundServiceStatus.setData(action: BackgroundServiceAction.API_START)
       NotificationOptions.setData(args: args)
       NotificationContent.setData(args: args)

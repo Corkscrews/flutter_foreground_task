@@ -11,7 +11,7 @@ struct ForegroundTaskOptions {
   let eventAction: ForegroundTaskEventAction
   
   static func getData() -> ForegroundTaskOptions {
-    let prefs = UserDefaults.standard
+    let prefs = ForegroundTaskStorageProvider.current
     
     let eventActionJsonString = prefs.string(forKey: TASK_EVENT_ACTION)
     let eventAction: ForegroundTaskEventAction
@@ -32,7 +32,7 @@ struct ForegroundTaskOptions {
   }
   
   static func setData(args: Dictionary<String, Any>) {
-    let prefs = UserDefaults.standard
+    let prefs = ForegroundTaskStorageProvider.current
     
     if let eventActionJson = args[TASK_EVENT_ACTION] as? Dictionary<String, Any> {
       if let eventActionJsonData = try? JSONSerialization.data(withJSONObject: eventActionJson, options: []) {
@@ -44,7 +44,7 @@ struct ForegroundTaskOptions {
   }
   
   static func updateData(args: Dictionary<String, Any>) {
-    let prefs = UserDefaults.standard
+    let prefs = ForegroundTaskStorageProvider.current
     
     if let eventActionJson = args[TASK_EVENT_ACTION] as? Dictionary<String, Any> {
       if let eventActionJsonData = try? JSONSerialization.data(withJSONObject: eventActionJson, options: []) {
@@ -56,7 +56,7 @@ struct ForegroundTaskOptions {
   }
   
   static func clearData() {
-    let prefs = UserDefaults.standard
+    let prefs = ForegroundTaskStorageProvider.current
     prefs.removeObject(forKey: TASK_EVENT_ACTION) // new
     prefs.removeObject(forKey: INTERVAL) // deprecated
     prefs.removeObject(forKey: IS_ONCE_EVENT) // deprecated

@@ -117,6 +117,25 @@ Add the key below to `ios/Runner/info.plist` file so that the task can run in th
 </array>
 ```
 
+**iOS Persistence (UserDefaults)**:
+
+The library persists service state and notification configuration to a **namespaced `UserDefaults` suite** (`com.pravera.flutter_foreground_task`) so the background service can be restored after the app is relaunched by the system. This suite is fully isolated from the host app's `UserDefaults.standard` and requires no action from the developer.
+
+If you need the library to use a different suite (e.g. an App Group suite for sharing data with an extension), pass `storageSuiteName` in `IOSNotificationOptions`:
+
+```dart
+FlutterForegroundTask.init(
+  iosNotificationOptions: IOSNotificationOptions(
+    showNotification: true,
+    playSound: false,
+    storageSuiteName: 'group.com.example.myapp',
+  ),
+  // ...
+);
+```
+
+For a full list of persisted keys and architecture details, see [ios_user_defaults_usage.md](documentation/ios_user_defaults_usage.md).
+
 **Objective-C**:
 
 To use this plugin developed in Swift in a project using Objective-C, you need to add a bridge header.

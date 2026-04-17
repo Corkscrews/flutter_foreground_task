@@ -133,6 +133,7 @@ class IOSNotificationOptions {
     this.showNotification = true,
     this.playSound = false,
     this.continuedProcessingTask,
+    this.storageSuiteName,
   });
 
   /// Whether to show notifications.
@@ -156,6 +157,17 @@ class IOSNotificationOptions {
   /// invoked synchronously from an explicit user gesture (e.g. a button tap).
   final IOSContinuedProcessingTaskOptions? continuedProcessingTask;
 
+  /// Custom `UserDefaults` suite name for iOS-side persistence.
+  ///
+  /// By default the library uses a namespaced suite
+  /// (`com.pravera.flutter_foreground_task`) that is fully isolated from
+  /// the host app's `UserDefaults.standard`. Override this when you need a
+  /// specific suite, for example an App Group suite for sharing state with
+  /// an extension.
+  ///
+  /// Passing `null` (the default) keeps the library's own isolated suite.
+  final String? storageSuiteName;
+
   /// Returns the data fields of [IOSNotificationOptions] in JSON format.
   Map<String, dynamic> toJson() {
     return {
@@ -163,6 +175,7 @@ class IOSNotificationOptions {
       'playSound': playSound,
       if (continuedProcessingTask != null)
         'continuedProcessingTask': continuedProcessingTask!.toJson(),
+      if (storageSuiteName != null) 'storageSuiteName': storageSuiteName,
     };
   }
 
@@ -171,12 +184,14 @@ class IOSNotificationOptions {
     bool? showNotification,
     bool? playSound,
     IOSContinuedProcessingTaskOptions? continuedProcessingTask,
+    String? storageSuiteName,
   }) =>
       IOSNotificationOptions(
         showNotification: showNotification ?? this.showNotification,
         playSound: playSound ?? this.playSound,
         continuedProcessingTask:
             continuedProcessingTask ?? this.continuedProcessingTask,
+        storageSuiteName: storageSuiteName ?? this.storageSuiteName,
       );
 }
 
