@@ -335,15 +335,17 @@ class FlutterForegroundTaskController {
     final String prefsKey = _kPrefsKeyPrefix + key;
     if (value is int) {
       return prefs.setInt(prefsKey, value);
-    } else if (value is double) {
+    } 
+    if (value is double) {
       return prefs.setDouble(prefsKey, value);
-    } else if (value is String) {
-      return prefs.setString(prefsKey, value);
-    } else if (value is bool) {
-      return prefs.setBool(prefsKey, value);
-    } else {
-      return false;
     }
+    if (value is String) {
+      return prefs.setString(prefsKey, value);
+    } 
+    if (value is bool) {
+      return prefs.setBool(prefsKey, value);
+    }
+    return false;
   }
 
   /// Remove data with [key].

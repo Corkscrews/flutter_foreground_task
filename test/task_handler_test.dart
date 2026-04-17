@@ -125,6 +125,47 @@ void main() {
     });
   });
 
+  group('TaskHandler default method bodies', () {
+    late MinimalTaskHandler minimalHandler;
+
+    setUp(() {
+      minimalHandler = MinimalTaskHandler();
+
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+        platformChannel.mBGChannel,
+        (MethodCall methodCall) {
+          return platformChannel.onBackgroundChannel(
+              methodCall, minimalHandler);
+        },
+      );
+    });
+
+    test('onReceiveData default is a no-op', () async {
+      await platformChannel.mBGChannel
+          .invokeMethod(TaskEventMethod.onReceiveData, 'data');
+      expect(minimalHandler.log, isEmpty);
+    });
+
+    test('onNotificationButtonPressed default is a no-op', () async {
+      await platformChannel.mBGChannel
+          .invokeMethod(TaskEventMethod.onNotificationButtonPressed, 'btn');
+      expect(minimalHandler.log, isEmpty);
+    });
+
+    test('onNotificationPressed default is a no-op', () async {
+      await platformChannel.mBGChannel
+          .invokeMethod(TaskEventMethod.onNotificationPressed);
+      expect(minimalHandler.log, isEmpty);
+    });
+
+    test('onNotificationDismissed default is a no-op', () async {
+      await platformChannel.mBGChannel
+          .invokeMethod(TaskEventMethod.onNotificationDismissed);
+      expect(minimalHandler.log, isEmpty);
+    });
+  });
+
   group('CommunicationPort', () {
     test('initCommunicationPort', () {
       FlutterForegroundTask.initCommunicationPort();
@@ -280,6 +321,27 @@ class TaskEventMethod {
       'onNotificationButtonPressed';
   static const String onNotificationPressed = 'onNotificationPressed';
   static const String onNotificationDismissed = 'onNotificationDismissed';
+}
+
+/// Only implements required abstract methods; optional callbacks use the
+/// base class default (no-op) bodies so we can verify they are covered.
+class MinimalTaskHandler extends TaskHandler {
+  final List<String> log = [];
+
+  @override
+  Future<void> onStart(DateTime timestamp, TaskStarter starter) async {
+    log.add('onStart');
+  }
+
+  @override
+  void onRepeatEvent(DateTime timestamp) {
+    log.add('onRepeatEvent');
+  }
+
+  @override
+  Future<void> onDestroy(DateTime timestamp, bool isTimeout) async {
+    log.add('onDestroy');
+  }
 }
 
 class TestTaskHandler extends TaskHandler {
