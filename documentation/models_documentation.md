@@ -22,10 +22,31 @@ Notification options for Android platform.
 
 Notification options for iOS platform.
 
-| Property           | Description                                                                |
-|--------------------|----------------------------------------------------------------------------|
-| `showNotification` | Whether to show notifications. The default is `true`.                      |
-| `playSound`        | Whether to play sound when creating notifications. The default is `false`. |
+| Property                  | Description                                                                                                                                                                                                                                  |
+|---------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `showNotification`        | Whether to show notifications. The default is `true`.                                                                                                                                                                                        |
+| `playSound`               | Whether to play sound when creating notifications. The default is `false`.                                                                                                                                                                   |
+| `continuedProcessingTask` | (iOS 26+) Optional `IOSContinuedProcessingTaskOptions`. When set, starting the service also submits a `BGContinuedProcessingTask` so the system manages progress UI and continues the work when the app backgrounds. Ignored on older iOS.  |
+
+### :chicken: IOSContinuedProcessingTaskOptions
+
+Options for an iOS 26+ [`BGContinuedProcessingTask`](https://developer.apple.com/documentation/backgroundtasks/bgcontinuedprocessingtask) submitted alongside the foreground service. See [ios_continued_processing_task.md](ios_continued_processing_task.md) for the full setup guide.
+
+| Property             | Description                                                                                                                                                                               |
+|----------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `identifier`         | The `BGContinuedProcessingTaskRequest` identifier. Must exactly match (or match a wildcard in) `BGTaskSchedulerPermittedIdentifiers` in `Info.plist`.                                     |
+| `title`              | Localized title shown in the system progress UI while the task runs.                                                                                                                      |
+| `subtitle`           | Optional localized subtitle shown beneath the title in the system progress UI.                                                                                                            |
+| `submissionStrategy` | `IOSContinuedProcessingSubmissionStrategy.queue` (default) lets the system defer the task; `.fail` rejects the submission immediately if the task cannot start right away.                 |
+
+### :chicken: IOSContinuedProcessingSubmissionStrategy
+
+Mirrors `BGContinuedProcessingTaskRequest.SubmissionStrategy` introduced in iOS 26.
+
+| Value   | Description                                                                                    |
+|---------|------------------------------------------------------------------------------------------------|
+| `queue` | Let the system queue the request if it can't run immediately. This is the system default.      |
+| `fail`  | Fail the submission immediately if the system cannot start the task right away.                |
 
 ### :chicken: ForegroundTaskOptions
 

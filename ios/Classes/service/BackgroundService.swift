@@ -76,6 +76,7 @@ class BackgroundService: NSObject {
       case .API_START, .API_RESTART:
         requestNotification()
         createForegroundTask()
+        submitContinuedProcessingTaskIfNeeded()
         isRunningService = true
         break
       case .API_UPDATE:
@@ -93,11 +94,69 @@ class BackgroundService: NSObject {
         }
         break
       case .API_STOP, .APP_TERMINATE:
+        completeContinuedProcessingTaskIfNeeded(success: true)
         destroyForegroundTask()
         removeAllNotification()
         isRunningService = false
         break
     }
+  }
+  
+  /// Updates the progress reported to the iOS 26+ `BGContinuedProcessingTask`
+  /// submitted alongside the service. No-op on earlier iOS versions or when
+  /// the service was started without continued processing options.
+  func updateContinuedProcessingTaskProgress(_ fraction: Double) {
+    #if compiler(>=6.2)
+    if #available(iOS 26.0, *) {
+      ContinuedProcessingTaskManager.shared.updateProgress(fraction: fraction)
+    }
+    #endif
+  }
+  
+  private func submitContinuedProcessingTaskIfNeeded() {
+    guard let taskOptions = notificationOptions.continuedProcessingTask else {
+      return
+    }
+    if !IOSContinuedProcessingTaskSupport.isCompiledWithSupport {
+      fatalError(
+        "[flutter_foreground_task] IOSContinuedProcessingTaskOptions was configured, "
+        + "but this binary was compiled with a version of Xcode that does not include "
+        + "the iOS 26 SDK (requires Xcode 26+ / Swift 6.2+). "
+        + "BGContinuedProcessingTask is unavailable. "
+        + "Either upgrade Xcode or remove the continuedProcessingTask option from "
+        + "IOSNotificationOptions."
+      )
+    }
+    #if compiler(>=6.2)
+    if #available(iOS 26.0, *) {
+      let manager = ContinuedProcessingTaskManager.shared
+      manager.onExpire = { [weak self] in
+        guard let self = self else { return }
+        if self.isRunningService {
+          BackgroundServiceStatus.setData(action: BackgroundServiceAction.API_STOP)
+          NotificationOptions.clearData()
+          NotificationContent.clearData()
+          ForegroundTaskOptions.clearData()
+          ForegroundTaskData.clearData()
+          self.run()
+        }
+      }
+      do {
+        _ = try manager.submit(options: taskOptions)
+      } catch {
+        print("[flutter_foreground_task] Failed to submit BGContinuedProcessingTaskRequest: \(error.localizedDescription)")
+      }
+    }
+    #endif
+  }
+  
+  private func completeContinuedProcessingTaskIfNeeded(success: Bool) {
+    #if compiler(>=6.2)
+    if #available(iOS 26.0, *) {
+      ContinuedProcessingTaskManager.shared.complete(success: success)
+      ContinuedProcessingTaskManager.shared.onExpire = nil
+    }
+    #endif
   }
   
   func userNotificationCenter(_ center: UNUserNotificationCenter, 

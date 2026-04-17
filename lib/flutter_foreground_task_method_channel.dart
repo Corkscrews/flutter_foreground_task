@@ -273,4 +273,32 @@ class MethodChannelFlutterForegroundTask extends FlutterForegroundTaskPlatform {
     }
     return true;
   }
+
+  // ======= iOS BGContinuedProcessingTask (iOS 26+) =======
+
+  @override
+  Future<void> updateIOSContinuedProcessingTaskProgress({
+    required double progress,
+  }) async {
+    if (!platform.isIOS) {
+      return;
+    }
+    final double clamped = progress.isNaN
+        ? 0.0
+        : (progress < 0.0 ? 0.0 : (progress > 1.0 ? 1.0 : progress));
+    await mMDChannel.invokeMethod(
+      'updateIOSContinuedProcessingTaskProgress',
+      {'progress': clamped},
+    );
+  }
+
+  @override
+  Future<bool> get isIOSContinuedProcessingTaskSupported async {
+    if (!platform.isIOS) {
+      return false;
+    }
+    return await mMDChannel
+            .invokeMethod<bool>('isIOSContinuedProcessingTaskSupported') ??
+        false;
+  }
 }
