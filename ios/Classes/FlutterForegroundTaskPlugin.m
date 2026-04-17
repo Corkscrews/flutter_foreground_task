@@ -16,3 +16,15 @@
   [SwiftFlutterForegroundTaskPlugin setPluginRegistrantCallback:callback];
 }
 @end
+
+// Registers the BGTaskScheduler handler at binary load time, before Flutter
+// initialises. This is required for background-launch scenarios where iOS wakes
+// the app to service a refresh task (e.g. via workmanager or share extension).
+@interface FlutterForegroundTaskEarlyRegistration : NSObject
+@end
+
+@implementation FlutterForegroundTaskEarlyRegistration
++ (void)load {
+  [SwiftFlutterForegroundTaskPlugin registerAppRefreshForBackgroundLaunch];
+}
+@end
