@@ -35,10 +35,8 @@ RUN mkdir -p ${ANDROID_SDK_ROOT}/cmdline-tools \
     && rm -rf "${ANDROID_SDK_ROOT}/system-images/android-34/google_apis/x86_64/skins" \
               "${ANDROID_SDK_ROOT}/emulator/lib64/qt/translations" \
               "${ANDROID_SDK_ROOT}/emulator/qemu/linux-x86_64/qemu-system-armel" \
-              "${ANDROID_SDK_ROOT}/emulator/qemu/linux-x86_64/qemu-system-aarch64"
-
-# ── Android Virtual Device ───────────────────────────────────────────
-RUN echo "no" | avdmanager create avd \
+              "${ANDROID_SDK_ROOT}/emulator/qemu/linux-x86_64/qemu-system-aarch64" \
+    && echo "no" | avdmanager create avd \
         -n test_avd \
         -k "system-images;android-34;google_apis;x86_64" \
         --force
