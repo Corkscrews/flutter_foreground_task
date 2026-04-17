@@ -1,0 +1,64 @@
+FROM ubuntu:22.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# ── System dependencies ──────────────────────────────────────────────
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        curl git unzip xz-utils zip ca-certificates \
+        openjdk-17-jdk-headless \
+        qemu-kvm libvirt-daemon-system \
+        libglu1-mesa libx11-6 libpulse0 libnss3 \
+        lib32stdc++6 lib32z1 \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+
+# ── Android SDK ───────────────────────────────────────────────────────
+ENV ANDROID_SDK_ROOT=/opt/android-sdk
+ENV ANDROID_HOME=${ANDROID_SDK_ROOT}
+ENV PATH="${PATH}:${ANDROID_SDK_ROOT}/cmdline-tools/latest/bin:${ANDROID_SDK_ROOT}/platform-tools:${ANDROID_SDK_ROOT}/emulator"
+
+RUN mkdir -p ${ANDROID_SDK_ROOT}/cmdline-tools \
+    && curl -fsSL -o /tmp/cmdline-tools.zip \
+       https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip \
+    && unzip -q /tmp/cmdline-tools.zip -d ${ANDROID_SDK_ROOT}/cmdline-tools \
+    && mv ${ANDROID_SDK_ROOT}/cmdline-tools/cmdline-tools ${ANDROID_SDK_ROOT}/cmdline-tools/latest \
+    && rm /tmp/cmdline-tools.zip \
+    && yes | sdkmanager --licenses > /dev/null 2>&1 \
+    && sdkmanager --install \
+        "platform-tools" \
+        "platforms;android-35" \
+        "platforms;android-36" \
+        "build-tools;35.0.0" \
+        "system-images;android-34;google_apis;x86_64" \
+        "emulator" \
+    && rm -rf "${ANDROID_SDK_ROOT}/system-images/android-34/google_apis/x86_64/skins" \
+              "${ANDROID_SDK_ROOT}/emulator/lib64/qt/translations" \
+              "${ANDROID_SDK_ROOT}/emulator/qemu/linux-x86_64/qemu-system-armel" \
+              "${ANDROID_SDK_ROOT}/emulator/qemu/linux-x86_64/qemu-system-aarch64" \
+    && echo "no" | avdmanager create avd \
+        -n test_avd \
+        -k "system-images;android-34;google_apis;x86_64" \
+        --force
+
+# ── Flutter SDK ──────────────────────────────────────────────────────
+ENV FLUTTER_HOME=/opt/flutter
+ENV PATH="${PATH}:${FLUTTER_HOME}/bin"
+
+RUN git clone --depth 1 -b stable https://github.com/flutter/flutter.git ${FLUTTER_HOME} \
+    && flutter precache --android \
+    && flutter config --no-analytics \
+    && yes | flutter doctor --android-licenses > /dev/null 2>&1 \
+    && flutter doctor -v
+
+# ── Project sources ──────────────────────────────────────────────────
+COPY . /app
+WORKDIR /app
+
+RUN flutter pub get && cd example && flutter pub get
+
+# ── Entrypoint ───────────────────────────────────────────────────────
+COPY scripts/run-integration-tests.sh /run-tests.sh
+RUN chmod +x /run-tests.sh
+
+ENTRYPOINT ["/run-tests.sh"]
