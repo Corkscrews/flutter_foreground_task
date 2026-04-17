@@ -27,13 +27,15 @@ RUN mkdir -p ${ANDROID_SDK_ROOT}/cmdline-tools \
     && yes | sdkmanager --licenses > /dev/null 2>&1 \
     && sdkmanager --install \
         "platform-tools" \
-        "platforms;android-34" \
         "platforms;android-35" \
         "platforms;android-36" \
-        "build-tools;34.0.0" \
         "build-tools;35.0.0" \
         "system-images;android-34;google_apis;x86_64" \
-        "emulator"
+        "emulator" \
+    && rm -rf "${ANDROID_SDK_ROOT}/system-images/android-34/google_apis/x86_64/skins" \
+              "${ANDROID_SDK_ROOT}/emulator/lib64/qt/translations" \
+              "${ANDROID_SDK_ROOT}/emulator/qemu/linux-x86_64/qemu-system-armel" \
+              "${ANDROID_SDK_ROOT}/emulator/qemu/linux-x86_64/qemu-system-aarch64"
 
 # ── Android Virtual Device ───────────────────────────────────────────
 RUN echo "no" | avdmanager create avd \
