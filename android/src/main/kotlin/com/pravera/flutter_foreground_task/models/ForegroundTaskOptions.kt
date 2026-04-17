@@ -3,6 +3,7 @@ package com.pravera.flutter_foreground_task.models
 import android.content.Context
 import org.json.JSONObject
 import com.pravera.flutter_foreground_task.PreferencesKey as PrefsKey
+import com.pravera.flutter_foreground_task.service.FlutterForegroundServiceRegistry
 import com.pravera.flutter_foreground_task.storage.ForegroundTaskStorageProvider
 
 data class ForegroundTaskOptions(
@@ -15,9 +16,9 @@ data class ForegroundTaskOptions(
     val stopWithTask: Boolean?
 ) {
     companion object {
-        fun getData(context: Context): ForegroundTaskOptions {
+        fun getData(context: Context, serviceId: String = FlutterForegroundServiceRegistry.DEFAULT_ID): ForegroundTaskOptions {
             val prefs = ForegroundTaskStorageProvider.getPreferences(
-                context, PrefsKey.FOREGROUND_TASK_OPTIONS_PREFS)
+                context, serviceId, PrefsKey.FOREGROUND_TASK_OPTIONS_PREFS)
 
             val eventActionJsonString = prefs.getString(PrefsKey.TASK_EVENT_ACTION, null)
             val eventAction: ForegroundTaskEventAction = if (eventActionJsonString != null) {
@@ -55,9 +56,9 @@ data class ForegroundTaskOptions(
             )
         }
 
-        fun setData(context: Context, map: Map<*, *>?) {
+        fun setData(context: Context, serviceId: String = FlutterForegroundServiceRegistry.DEFAULT_ID, map: Map<*, *>?) {
             val prefs = ForegroundTaskStorageProvider.getPreferences(
-                context, PrefsKey.FOREGROUND_TASK_OPTIONS_PREFS)
+                context, serviceId, PrefsKey.FOREGROUND_TASK_OPTIONS_PREFS)
 
             val eventActionJson = map?.get(PrefsKey.TASK_EVENT_ACTION) as? Map<*, *>
             var eventActionJsonString: String? = null
@@ -84,9 +85,9 @@ data class ForegroundTaskOptions(
             }
         }
 
-        fun updateData(context: Context, map: Map<*, *>?) {
+        fun updateData(context: Context, serviceId: String = FlutterForegroundServiceRegistry.DEFAULT_ID, map: Map<*, *>?) {
             val prefs = ForegroundTaskStorageProvider.getPreferences(
-                context, PrefsKey.FOREGROUND_TASK_OPTIONS_PREFS)
+                context, serviceId, PrefsKey.FOREGROUND_TASK_OPTIONS_PREFS)
 
             val eventActionJson = map?.get(PrefsKey.TASK_EVENT_ACTION) as? Map<*, *>
             var eventActionJsonString: String? = null
@@ -113,9 +114,9 @@ data class ForegroundTaskOptions(
             }
         }
 
-        fun clearData(context: Context) {
+        fun clearData(context: Context, serviceId: String = FlutterForegroundServiceRegistry.DEFAULT_ID) {
             val prefs = ForegroundTaskStorageProvider.getPreferences(
-                context, PrefsKey.FOREGROUND_TASK_OPTIONS_PREFS)
+                context, serviceId, PrefsKey.FOREGROUND_TASK_OPTIONS_PREFS)
 
             with(prefs.edit()) {
                 clear()

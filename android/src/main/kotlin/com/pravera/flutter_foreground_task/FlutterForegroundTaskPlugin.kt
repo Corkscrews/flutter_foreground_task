@@ -1,8 +1,10 @@
 package com.pravera.flutter_foreground_task
 
 import android.content.Intent
-import com.pravera.flutter_foreground_task.service.ForegroundService
+import com.pravera.flutter_foreground_task.service.FlutterForegroundServiceBase
 import com.pravera.flutter_foreground_task.service.ForegroundServiceManager
+import com.pravera.flutter_foreground_task.service.ForegroundServiceRuntime
+import com.pravera.flutter_foreground_task.service.FlutterForegroundServiceRegistry
 import com.pravera.flutter_foreground_task.service.NotificationPermissionManager
 import com.pravera.flutter_foreground_task.service.ServiceProvider
 import io.flutter.embedding.engine.plugins.FlutterPlugin
@@ -13,12 +15,24 @@ import io.flutter.plugin.common.PluginRegistry.NewIntentListener
 /** FlutterForegroundTaskPlugin */
 class FlutterForegroundTaskPlugin : FlutterPlugin, ActivityAware, ServiceProvider, NewIntentListener {
     companion object {
+        /** Add a lifecycle listener for the default service. */
         fun addTaskLifecycleListener(listener: FlutterForegroundTaskLifecycleListener) {
-            ForegroundService.addTaskLifecycleListener(listener)
+            addTaskLifecycleListener(FlutterForegroundServiceRegistry.DEFAULT_ID, listener)
         }
 
+        /** Add a lifecycle listener for a specific service id. */
+        fun addTaskLifecycleListener(serviceId: String, listener: FlutterForegroundTaskLifecycleListener) {
+            ForegroundServiceRuntime.addTaskLifecycleListener(serviceId, listener)
+        }
+
+        /** Remove a lifecycle listener from the default service. */
         fun removeTaskLifecycleListener(listener: FlutterForegroundTaskLifecycleListener) {
-            ForegroundService.removeTaskLifecycleListener(listener)
+            removeTaskLifecycleListener(FlutterForegroundServiceRegistry.DEFAULT_ID, listener)
+        }
+
+        /** Remove a lifecycle listener from a specific service id. */
+        fun removeTaskLifecycleListener(serviceId: String, listener: FlutterForegroundTaskLifecycleListener) {
+            ForegroundServiceRuntime.removeTaskLifecycleListener(serviceId, listener)
         }
     }
 
@@ -29,6 +43,11 @@ class FlutterForegroundTaskPlugin : FlutterPlugin, ActivityAware, ServiceProvide
     private lateinit var methodCallHandler: MethodCallHandlerImpl
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        // The default service is registered inside FlutterForegroundServiceRegistry's
+        // static initializer so that it is available at cold boot, before any Flutter
+        // engine has attached. We just need to make sure the registry class is loaded.
+        FlutterForegroundServiceRegistry.registeredIds()
+
         notificationPermissionManager = NotificationPermissionManager()
         foregroundServiceManager = ForegroundServiceManager()
 
@@ -50,7 +69,7 @@ class FlutterForegroundTaskPlugin : FlutterPlugin, ActivityAware, ServiceProvide
         activityBinding = binding
 
         val intent = binding.activity.intent
-        ForegroundService.handleNotificationContentIntent(intent)
+        FlutterForegroundServiceBase.handleNotificationContentIntent(intent)
     }
 
     override fun onDetachedFromActivityForConfigChanges() {
@@ -70,7 +89,7 @@ class FlutterForegroundTaskPlugin : FlutterPlugin, ActivityAware, ServiceProvide
     }
 
     override fun onNewIntent(intent: Intent): Boolean {
-        ForegroundService.handleNotificationContentIntent(intent)
+        FlutterForegroundServiceBase.handleNotificationContentIntent(intent)
         return true
     }
 

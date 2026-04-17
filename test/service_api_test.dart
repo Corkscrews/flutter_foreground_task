@@ -137,7 +137,7 @@ void main() {
       expect(result2, isA<ServiceRequestSuccess>());
       expect(
         methodCallHandler.log.last,
-        isMethodCall(ServiceApiMethod.restartService, arguments: null),
+        isMethodCall(ServiceApiMethod.restartService, arguments: {'serviceId': 'default'}),
       );
     });
 
@@ -195,7 +195,7 @@ void main() {
       expect(result2, isA<ServiceRequestSuccess>());
       expect(
         methodCallHandler.log.last,
-        isMethodCall(ServiceApiMethod.stopService, arguments: null),
+        isMethodCall(ServiceApiMethod.stopService, arguments: {'serviceId': 'default'}),
       );
     });
 
@@ -236,35 +236,35 @@ void main() {
       expect(await _isRunningService, false);
       expect(
         methodCallHandler.log.last,
-        isMethodCall(ServiceApiMethod.isRunningService, arguments: null),
+        isMethodCall(ServiceApiMethod.isRunningService, arguments: {'serviceId': 'default'}),
       );
 
       await _startService(dummyData);
       expect(await _isRunningService, true);
       expect(
         methodCallHandler.log.last,
-        isMethodCall(ServiceApiMethod.isRunningService, arguments: null),
+        isMethodCall(ServiceApiMethod.isRunningService, arguments: {'serviceId': 'default'}),
       );
 
       await _restartService();
       expect(await _isRunningService, true);
       expect(
         methodCallHandler.log.last,
-        isMethodCall(ServiceApiMethod.isRunningService, arguments: null),
+        isMethodCall(ServiceApiMethod.isRunningService, arguments: {'serviceId': 'default'}),
       );
 
       await _updateService(dummyData);
       expect(await _isRunningService, true);
       expect(
         methodCallHandler.log.last,
-        isMethodCall(ServiceApiMethod.isRunningService, arguments: null),
+        isMethodCall(ServiceApiMethod.isRunningService, arguments: {'serviceId': 'default'}),
       );
 
       await _stopService();
       expect(await _isRunningService, false);
       expect(
         methodCallHandler.log.last,
-        isMethodCall(ServiceApiMethod.isRunningService, arguments: null),
+        isMethodCall(ServiceApiMethod.isRunningService, arguments: {'serviceId': 'default'}),
       );
     });
   });
@@ -369,7 +369,7 @@ void main() {
       expect(result2, isA<ServiceRequestSuccess>());
       expect(
         methodCallHandler.log.last,
-        isMethodCall(ServiceApiMethod.restartService, arguments: null),
+        isMethodCall(ServiceApiMethod.restartService, arguments: {'serviceId': 'default'}),
       );
     });
 
@@ -427,7 +427,7 @@ void main() {
       expect(result2, isA<ServiceRequestSuccess>());
       expect(
         methodCallHandler.log.last,
-        isMethodCall(ServiceApiMethod.stopService, arguments: null),
+        isMethodCall(ServiceApiMethod.stopService, arguments: {'serviceId': 'default'}),
       );
     });
 
@@ -468,35 +468,35 @@ void main() {
       expect(await _isRunningService, false);
       expect(
         methodCallHandler.log.last,
-        isMethodCall(ServiceApiMethod.isRunningService, arguments: null),
+        isMethodCall(ServiceApiMethod.isRunningService, arguments: {'serviceId': 'default'}),
       );
 
       await _startService(dummyData);
       expect(await _isRunningService, true);
       expect(
         methodCallHandler.log.last,
-        isMethodCall(ServiceApiMethod.isRunningService, arguments: null),
+        isMethodCall(ServiceApiMethod.isRunningService, arguments: {'serviceId': 'default'}),
       );
 
       await _restartService();
       expect(await _isRunningService, true);
       expect(
         methodCallHandler.log.last,
-        isMethodCall(ServiceApiMethod.isRunningService, arguments: null),
+        isMethodCall(ServiceApiMethod.isRunningService, arguments: {'serviceId': 'default'}),
       );
 
       await _updateService(dummyData);
       expect(await _isRunningService, true);
       expect(
         methodCallHandler.log.last,
-        isMethodCall(ServiceApiMethod.isRunningService, arguments: null),
+        isMethodCall(ServiceApiMethod.isRunningService, arguments: {'serviceId': 'default'}),
       );
 
       await _stopService();
       expect(await _isRunningService, false);
       expect(
         methodCallHandler.log.last,
-        isMethodCall(ServiceApiMethod.isRunningService, arguments: null),
+        isMethodCall(ServiceApiMethod.isRunningService, arguments: {'serviceId': 'default'}),
       );
     });
   });
@@ -512,7 +512,7 @@ void _init(ServiceDummyData dummyData) {
 
 Future<ServiceRequestResult> _startService(ServiceDummyData dummyData) {
   return FlutterForegroundTask.startService(
-    serviceId: dummyData.serviceId,
+    serviceId: dummyData.notificationId,
     notificationTitle: dummyData.notificationTitle,
     notificationText: dummyData.notificationText,
     notificationIcon: dummyData.notificationIcon,

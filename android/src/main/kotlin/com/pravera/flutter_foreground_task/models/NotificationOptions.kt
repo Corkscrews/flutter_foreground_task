@@ -2,6 +2,7 @@ package com.pravera.flutter_foreground_task.models
 
 import android.content.Context
 import com.pravera.flutter_foreground_task.PreferencesKey as PrefsKey
+import com.pravera.flutter_foreground_task.service.FlutterForegroundServiceRegistry
 import com.pravera.flutter_foreground_task.storage.ForegroundTaskStorageProvider
 
 data class NotificationOptions(
@@ -19,11 +20,11 @@ data class NotificationOptions(
     val visibility: Int
 ) {
     companion object {
-        fun getData(context: Context): NotificationOptions {
+        fun getData(context: Context, serviceId: String = FlutterForegroundServiceRegistry.DEFAULT_ID): NotificationOptions {
             val prefs = ForegroundTaskStorageProvider.getPreferences(
-                context, PrefsKey.NOTIFICATION_OPTIONS_PREFS)
+                context, serviceId, PrefsKey.NOTIFICATION_OPTIONS_PREFS)
 
-            val serviceId = prefs.getInt(PrefsKey.SERVICE_ID, prefs.getInt(PrefsKey.NOTIFICATION_ID, 1000))
+            val svcId = prefs.getInt(PrefsKey.SERVICE_ID, prefs.getInt(PrefsKey.NOTIFICATION_ID, 1000))
             val channelId = prefs.getString(PrefsKey.NOTIFICATION_CHANNEL_ID, null) ?: "foreground_service"
             val channelName = prefs.getString(PrefsKey.NOTIFICATION_CHANNEL_NAME, null) ?: "Foreground Service"
             val channelDesc = prefs.getString(PrefsKey.NOTIFICATION_CHANNEL_DESC, null)
@@ -37,7 +38,7 @@ data class NotificationOptions(
             val visibility = prefs.getInt(PrefsKey.VISIBILITY, 1)
 
             return NotificationOptions(
-                serviceId = serviceId,
+                serviceId = svcId,
                 channelId = channelId,
                 channelName = channelName,
                 channelDescription = channelDesc,
@@ -52,11 +53,11 @@ data class NotificationOptions(
             )
         }
 
-        fun setData(context: Context, map: Map<*, *>?) {
+        fun setData(context: Context, serviceId: String = FlutterForegroundServiceRegistry.DEFAULT_ID, map: Map<*, *>?) {
             val prefs = ForegroundTaskStorageProvider.getPreferences(
-                context, PrefsKey.NOTIFICATION_OPTIONS_PREFS)
+                context, serviceId, PrefsKey.NOTIFICATION_OPTIONS_PREFS)
 
-            val serviceId = map?.get(PrefsKey.SERVICE_ID) as? Int
+            val svcId = map?.get(PrefsKey.SERVICE_ID) as? Int
                 ?: map?.get(PrefsKey.NOTIFICATION_ID) as? Int
                 ?: 1000
             val channelId = map?.get(PrefsKey.NOTIFICATION_CHANNEL_ID) as? String
@@ -72,7 +73,7 @@ data class NotificationOptions(
             val visibility = map?.get(PrefsKey.VISIBILITY) as? Int ?: 1
 
             with(prefs.edit()) {
-                putInt(PrefsKey.SERVICE_ID, serviceId)
+                putInt(PrefsKey.SERVICE_ID, svcId)
                 putString(PrefsKey.NOTIFICATION_CHANNEL_ID, channelId)
                 putString(PrefsKey.NOTIFICATION_CHANNEL_NAME, channelName)
                 putString(PrefsKey.NOTIFICATION_CHANNEL_DESC, channelDesc)
@@ -88,9 +89,9 @@ data class NotificationOptions(
             }
         }
 
-        fun clearData(context: Context) {
+        fun clearData(context: Context, serviceId: String = FlutterForegroundServiceRegistry.DEFAULT_ID) {
             val prefs = ForegroundTaskStorageProvider.getPreferences(
-                context, PrefsKey.NOTIFICATION_OPTIONS_PREFS)
+                context, serviceId, PrefsKey.NOTIFICATION_OPTIONS_PREFS)
 
             with(prefs.edit()) {
                 clear()

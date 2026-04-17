@@ -1,15 +1,10 @@
 import 'dart:async';
 import 'dart:isolate';
-import 'dart:ui';
 
 import 'package:flutter/widgets.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
+import 'flutter_foreground_task_controller.dart';
 import 'flutter_foreground_task_platform_interface.dart';
-import 'errors/service_already_started_exception.dart';
-import 'errors/service_not_initialized_exception.dart';
-import 'errors/service_not_started_exception.dart';
-import 'errors/service_timeout_exception.dart';
 import 'models/foreground_service_types.dart';
 import 'models/foreground_task_options.dart';
 import 'models/notification_button.dart';
@@ -18,12 +13,12 @@ import 'models/notification_options.dart';
 import 'models/notification_permission.dart';
 import 'models/service_request_result.dart';
 import 'task_handler.dart';
-import 'utils/utility.dart';
 
 export 'errors/service_already_started_exception.dart';
 export 'errors/service_not_initialized_exception.dart';
 export 'errors/service_not_started_exception.dart';
 export 'errors/service_timeout_exception.dart';
+export 'flutter_foreground_task_controller.dart';
 export 'models/foreground_service_types.dart';
 export 'models/foreground_task_event_action.dart';
 export 'models/foreground_task_options.dart';
@@ -38,29 +33,70 @@ export 'models/service_request_result.dart';
 export 'ui/with_foreground_task.dart';
 export 'task_handler.dart';
 
-const String _kPortName = 'flutter_foreground_task/isolateComPort';
-const String _kPrefsKeyPrefix = 'com.pravera.flutter_foreground_task.prefs.';
-
 typedef DataCallback = void Function(Object data);
 
 /// A class that implements foreground task and provides useful utilities.
+///
+/// All service-related static methods delegate to the `"default"` instance
+/// of [FlutterForegroundTaskController]. For multi-service usage, obtain a
+/// controller with [FlutterForegroundTaskController.of].
 class FlutterForegroundTask {
+  // The default controller backing this static API.
+  static FlutterForegroundTaskController get _default =>
+      FlutterForegroundTaskController.of('default');
+
+  /// Returns the service id of the foreground service running in the
+  /// current isolate.
+  ///
+  /// Inside a [TaskHandler] this is set by the native side immediately
+  /// after the isolate starts (via the background method channel), and
+  /// reflects the service id passed to
+  /// [FlutterForegroundTaskController.startService].
+  ///
+  /// Outside of a task isolate (i.e. from the UI isolate), this always
+  /// returns `"default"` and should not be used.
+  static String get currentServiceId =>
+      FlutterForegroundTaskController.currentServiceId;
+
   // ====================== Service ======================
 
   @visibleForTesting
-  static AndroidNotificationOptions? androidNotificationOptions;
+  static AndroidNotificationOptions? get androidNotificationOptions =>
+      _default.androidNotificationOptions;
 
   @visibleForTesting
-  static IOSNotificationOptions? iosNotificationOptions;
+  static set androidNotificationOptions(AndroidNotificationOptions? v) =>
+      _default.androidNotificationOptions = v;
 
   @visibleForTesting
-  static ForegroundTaskOptions? foregroundTaskOptions;
+  static IOSNotificationOptions? get iosNotificationOptions =>
+      _default.iosNotificationOptions;
 
   @visibleForTesting
-  static bool isInitialized = false;
+  static set iosNotificationOptions(IOSNotificationOptions? v) =>
+      _default.iosNotificationOptions = v;
 
   @visibleForTesting
-  static bool skipServiceResponseCheck = false;
+  static ForegroundTaskOptions? get foregroundTaskOptions =>
+      _default.foregroundTaskOptions;
+
+  @visibleForTesting
+  static set foregroundTaskOptions(ForegroundTaskOptions? v) =>
+      _default.foregroundTaskOptions = v;
+
+  @visibleForTesting
+  static bool get isInitialized => _default.isInitialized;
+
+  @visibleForTesting
+  static set isInitialized(bool v) => _default.isInitialized = v;
+
+  @visibleForTesting
+  static bool get skipServiceResponseCheck =>
+      _default.skipServiceResponseCheck;
+
+  @visibleForTesting
+  static set skipServiceResponseCheck(bool v) =>
+      _default.skipServiceResponseCheck = v;
 
   // platform instance: MethodChannelFlutterForegroundTask
   static FlutterForegroundTaskPlatform get _platform =>
@@ -69,17 +105,7 @@ class FlutterForegroundTask {
   /// Resets class's static values to allow for testing of service flow.
   @visibleForTesting
   static void resetStatic() {
-    androidNotificationOptions = null;
-    iosNotificationOptions = null;
-    foregroundTaskOptions = null;
-    isInitialized = false;
-    skipServiceResponseCheck = false;
-
-    receivePort?.close();
-    receivePort = null;
-    streamSubscription?.cancel();
-    streamSubscription = null;
-    dataCallbacks.clear();
+    _default.resetState();
   }
 
   /// Initialize the [FlutterForegroundTask].
@@ -88,11 +114,11 @@ class FlutterForegroundTask {
     required IOSNotificationOptions iosNotificationOptions,
     required ForegroundTaskOptions foregroundTaskOptions,
   }) {
-    FlutterForegroundTask.androidNotificationOptions =
-        androidNotificationOptions;
-    FlutterForegroundTask.iosNotificationOptions = iosNotificationOptions;
-    FlutterForegroundTask.foregroundTaskOptions = foregroundTaskOptions;
-    FlutterForegroundTask.isInitialized = true;
+    _default.init(
+      androidNotificationOptions: androidNotificationOptions,
+      iosNotificationOptions: iosNotificationOptions,
+      foregroundTaskOptions: foregroundTaskOptions,
+    );
   }
 
   /// Start the foreground service.
@@ -105,53 +131,22 @@ class FlutterForegroundTask {
     List<NotificationButton>? notificationButtons,
     String? notificationInitialRoute,
     Function? callback,
-  }) async {
-    try {
-      if (!isInitialized) {
-        throw ServiceNotInitializedException();
-      }
-
-      if (await isRunningService) {
-        throw ServiceAlreadyStartedException();
-      }
-
-      await _platform.startService(
-        androidNotificationOptions: androidNotificationOptions!,
-        iosNotificationOptions: iosNotificationOptions!,
-        foregroundTaskOptions: foregroundTaskOptions!,
-        serviceId: serviceId,
-        serviceTypes: serviceTypes,
-        notificationTitle: notificationTitle,
-        notificationText: notificationText,
-        notificationIcon: notificationIcon,
-        notificationButtons: notificationButtons,
-        notificationInitialRoute: notificationInitialRoute,
-        callback: callback,
-      );
-
-      if (!skipServiceResponseCheck) {
-        await checkServiceStateChange(target: true);
-      }
-
-      return const ServiceRequestSuccess();
-    } catch (error) {
-      return ServiceRequestFailure(error: error);
-    }
+  }) {
+    return _default.startService(
+      serviceId: serviceId,
+      serviceTypes: serviceTypes,
+      notificationTitle: notificationTitle,
+      notificationText: notificationText,
+      notificationIcon: notificationIcon,
+      notificationButtons: notificationButtons,
+      notificationInitialRoute: notificationInitialRoute,
+      callback: callback,
+    );
   }
 
   /// Restart the foreground service.
-  static Future<ServiceRequestResult> restartService() async {
-    try {
-      if (!(await isRunningService)) {
-        throw ServiceNotStartedException();
-      }
-
-      await _platform.restartService();
-
-      return const ServiceRequestSuccess();
-    } catch (error) {
-      return ServiceRequestFailure(error: error);
-    }
+  static Future<ServiceRequestResult> restartService() {
+    return _default.restartService();
   }
 
   /// Update the foreground service.
@@ -163,65 +158,30 @@ class FlutterForegroundTask {
     List<NotificationButton>? notificationButtons,
     String? notificationInitialRoute,
     Function? callback,
-  }) async {
-    try {
-      if (!(await isRunningService)) {
-        throw ServiceNotStartedException();
-      }
-
-      await _platform.updateService(
-        foregroundTaskOptions: foregroundTaskOptions,
-        notificationText: notificationText,
-        notificationTitle: notificationTitle,
-        notificationIcon: notificationIcon,
-        notificationButtons: notificationButtons,
-        notificationInitialRoute: notificationInitialRoute,
-        callback: callback,
-      );
-
-      return const ServiceRequestSuccess();
-    } catch (error) {
-      return ServiceRequestFailure(error: error);
-    }
+  }) {
+    return _default.updateService(
+      foregroundTaskOptions: foregroundTaskOptions,
+      notificationTitle: notificationTitle,
+      notificationText: notificationText,
+      notificationIcon: notificationIcon,
+      notificationButtons: notificationButtons,
+      notificationInitialRoute: notificationInitialRoute,
+      callback: callback,
+    );
   }
 
   /// Stop the foreground service.
-  static Future<ServiceRequestResult> stopService() async {
-    try {
-      if (!(await isRunningService)) {
-        throw ServiceNotStartedException();
-      }
-
-      await _platform.stopService();
-
-      if (!skipServiceResponseCheck) {
-        await checkServiceStateChange(target: false);
-      }
-
-      return const ServiceRequestSuccess();
-    } catch (error) {
-      return ServiceRequestFailure(error: error);
-    }
+  static Future<ServiceRequestResult> stopService() {
+    return _default.stopService();
   }
 
   @visibleForTesting
-  static Future<void> checkServiceStateChange({required bool target}) async {
-    // official doc: Once the service has been created, the service must call its startForeground() method within 5 seconds.
-    // ref: https://developer.android.com/guide/components/services#StartingAService
-    final bool isCompleted = await Utility.instance.completedWithinDeadline(
-      deadline: const Duration(seconds: 5),
-      future: () async {
-        return target == await isRunningService;
-      },
-    );
-
-    if (!isCompleted) {
-      throw ServiceTimeoutException();
-    }
+  static Future<void> checkServiceStateChange({required bool target}) {
+    return _default.checkServiceStateChange(target: target);
   }
 
   /// Returns whether the foreground service is running.
-  static Future<bool> get isRunningService => _platform.isRunningService;
+  static Future<bool> get isRunningService => _default.isRunningService;
 
   /// Set up the task handler and start the foreground task.
   ///
@@ -232,128 +192,71 @@ class FlutterForegroundTask {
   // =================== Communication ===================
 
   @visibleForTesting
-  static ReceivePort? receivePort;
+  static ReceivePort? get receivePort => _default.receivePort;
 
   @visibleForTesting
-  static StreamSubscription? streamSubscription;
+  static set receivePort(ReceivePort? v) => _default.receivePort = v;
 
   @visibleForTesting
-  static final List<DataCallback> dataCallbacks = [];
+  static StreamSubscription? get streamSubscription =>
+      _default.streamSubscription;
+
+  @visibleForTesting
+  static set streamSubscription(StreamSubscription? v) =>
+      _default.streamSubscription = v;
+
+  @visibleForTesting
+  static List<DataCallback> get dataCallbacks => _default.dataCallbacks;
 
   /// Initialize port for communication between TaskHandler and UI.
   static void initCommunicationPort() {
-    final ReceivePort newReceivePort = ReceivePort();
-    final SendPort newSendPort = newReceivePort.sendPort;
-
-    IsolateNameServer.removePortNameMapping(_kPortName);
-    if (IsolateNameServer.registerPortWithName(newSendPort, _kPortName)) {
-      streamSubscription?.cancel();
-      receivePort?.close();
-
-      receivePort = newReceivePort;
-      streamSubscription = receivePort?.listen((data) {
-        for (final DataCallback callback in dataCallbacks.toList()) {
-          callback.call(data);
-        }
-      });
-    }
+    _default.initCommunicationPort();
   }
 
   /// Add a callback to receive data sent from the [TaskHandler].
   static void addTaskDataCallback(DataCallback callback) {
-    if (!dataCallbacks.contains(callback)) {
-      dataCallbacks.add(callback);
-    }
+    _default.addTaskDataCallback(callback);
   }
 
   /// Remove a callback to receive data sent from the [TaskHandler].
   static void removeTaskDataCallback(DataCallback callback) {
-    dataCallbacks.remove(callback);
+    _default.removeTaskDataCallback(callback);
   }
 
   /// Send data to [TaskHandler].
-  static void sendDataToTask(Object data) => _platform.sendDataToTask(data);
+  static void sendDataToTask(Object data) => _default.sendDataToTask(data);
 
-  /// Send date to main isolate.
+  /// Send data to the main isolate.
+  ///
+  /// When called from inside a [TaskHandler] this automatically routes to
+  /// the controller whose service id matches the isolate's own service id,
+  /// so multi-service setups work without any extra plumbing.
   static void sendDataToMain(Object data) {
-    final SendPort? sendPort = IsolateNameServer.lookupPortByName(_kPortName);
-    sendPort?.send(data);
+    FlutterForegroundTaskController.of(currentServiceId).sendDataToMain(data);
   }
 
   // ====================== Storage ======================
 
   /// Get the stored data with [key].
-  static Future<T?> getData<T>({required String key}) async {
-    final SharedPreferences prefs = await SharedPreferences.getInstance();
-    await prefs.reload();
-
-    final Object? data = prefs.get(_kPrefsKeyPrefix + key);
-
-    return (data is T) ? data : null;
-  }
+  static Future<T?> getData<T>({required String key}) =>
+      _default.getData<T>(key: key);
 
   /// Get all stored data.
-  static Future<Map<String, Object>> getAllData() async {
-    final SharedPreferences prefs = await SharedPreferences.getInstance();
-    await prefs.reload();
-
-    final Map<String, Object> dataList = {};
-    for (final String prefsKey in prefs.getKeys()) {
-      if (prefsKey.contains(_kPrefsKeyPrefix)) {
-        final Object? data = prefs.get(prefsKey);
-        if (data != null) {
-          final String originKey = prefsKey.replaceAll(_kPrefsKeyPrefix, '');
-          dataList[originKey] = data;
-        }
-      }
-    }
-
-    return dataList;
-  }
+  static Future<Map<String, Object>> getAllData() => _default.getAllData();
 
   /// Save data with [key].
   static Future<bool> saveData({
     required String key,
     required Object value,
-  }) async {
-    final SharedPreferences prefs = await SharedPreferences.getInstance();
-    await prefs.reload();
-
-    final String prefsKey = _kPrefsKeyPrefix + key;
-    if (value is int) {
-      return prefs.setInt(prefsKey, value);
-    } else if (value is double) {
-      return prefs.setDouble(prefsKey, value);
-    } else if (value is String) {
-      return prefs.setString(prefsKey, value);
-    } else if (value is bool) {
-      return prefs.setBool(prefsKey, value);
-    } else {
-      return false;
-    }
-  }
+  }) =>
+      _default.saveData(key: key, value: value);
 
   /// Remove data with [key].
-  static Future<bool> removeData({required String key}) async {
-    final SharedPreferences prefs = await SharedPreferences.getInstance();
-    await prefs.reload();
-
-    return prefs.remove(_kPrefsKeyPrefix + key);
-  }
+  static Future<bool> removeData({required String key}) =>
+      _default.removeData(key: key);
 
   /// Clears all stored data.
-  static Future<bool> clearAllData() async {
-    final SharedPreferences prefs = await SharedPreferences.getInstance();
-    await prefs.reload();
-
-    for (final String prefsKey in prefs.getKeys()) {
-      if (prefsKey.contains(_kPrefsKeyPrefix)) {
-        await prefs.remove(prefsKey);
-      }
-    }
-
-    return true;
-  }
+  static Future<bool> clearAllData() => _default.clearAllData();
 
   // ====================== Utility ======================
 
@@ -429,7 +332,7 @@ class FlutterForegroundTask {
   ///
   /// [progress] must be in the range `0.0` (just started) to `1.0` (done) and
   /// is clamped automatically. Call this method at least once per reporting
-  /// interval — the system will expire a continued processing task that stops
+  /// interval -- the system will expire a continued processing task that stops
   /// reporting progress.
   ///
   /// This is a no-op on Android and on iOS versions prior to 26, as well as

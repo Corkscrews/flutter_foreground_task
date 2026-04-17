@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:platform/platform.dart';
 
+import 'flutter_foreground_task_controller.dart';
 import 'flutter_foreground_task_platform_interface.dart';
 import 'models/foreground_service_types.dart';
 import 'models/foreground_task_options.dart';
@@ -37,7 +38,8 @@ class MethodChannelFlutterForegroundTask extends FlutterForegroundTaskPlatform {
     required AndroidNotificationOptions androidNotificationOptions,
     required IOSNotificationOptions iosNotificationOptions,
     required ForegroundTaskOptions foregroundTaskOptions,
-    int? serviceId,
+    String serviceId = 'default',
+    int? notificationId,
     List<ForegroundServiceTypes>? serviceTypes,
     required String notificationTitle,
     required String notificationText,
@@ -48,6 +50,7 @@ class MethodChannelFlutterForegroundTask extends FlutterForegroundTaskPlatform {
   }) async {
     final Map<String, dynamic> optionsJson = ServiceStartOptions(
       serviceId: serviceId,
+      notificationId: notificationId,
       serviceTypes: serviceTypes,
       androidNotificationOptions: androidNotificationOptions,
       iosNotificationOptions: iosNotificationOptions,
@@ -64,12 +67,13 @@ class MethodChannelFlutterForegroundTask extends FlutterForegroundTaskPlatform {
   }
 
   @override
-  Future<void> restartService() async {
-    await mMDChannel.invokeMethod('restartService');
+  Future<void> restartService({String serviceId = 'default'}) async {
+    await mMDChannel.invokeMethod('restartService', {'serviceId': serviceId});
   }
 
   @override
   Future<void> updateService({
+    String serviceId = 'default',
     ForegroundTaskOptions? foregroundTaskOptions,
     String? notificationTitle,
     String? notificationText,
@@ -79,6 +83,7 @@ class MethodChannelFlutterForegroundTask extends FlutterForegroundTaskPlatform {
     Function? callback,
   }) async {
     final Map<String, dynamic> optionsJson = ServiceUpdateOptions(
+      serviceId: serviceId,
       foregroundTaskOptions: foregroundTaskOptions,
       notificationContentTitle: notificationTitle,
       notificationContentText: notificationText,
@@ -92,13 +97,14 @@ class MethodChannelFlutterForegroundTask extends FlutterForegroundTaskPlatform {
   }
 
   @override
-  Future<void> stopService() async {
-    await mMDChannel.invokeMethod('stopService');
+  Future<void> stopService({String serviceId = 'default'}) async {
+    await mMDChannel.invokeMethod('stopService', {'serviceId': serviceId});
   }
 
   @override
-  Future<bool> get isRunningService async {
-    return await mMDChannel.invokeMethod('isRunningService');
+  Future<bool> isRunningService({String serviceId = 'default'}) async {
+    return await mMDChannel
+        .invokeMethod('isRunningService', {'serviceId': serviceId});
   }
 
   @override
@@ -128,6 +134,12 @@ class MethodChannelFlutterForegroundTask extends FlutterForegroundTaskPlatform {
     final DateTime timestamp = DateTime.timestamp();
 
     switch (call.method) {
+      case 'onServiceIdSet':
+        final Object? arg = call.arguments;
+        if (arg is String) {
+          FlutterForegroundTaskController.setCurrentServiceId(arg);
+        }
+        break;
       case 'onStart':
         final TaskStarter starter = TaskStarter.fromIndex(call.arguments);
         await handler.onStart(timestamp, starter);
@@ -166,8 +178,11 @@ class MethodChannelFlutterForegroundTask extends FlutterForegroundTaskPlatform {
   // =================== Communication ===================
 
   @override
-  void sendDataToTask(Object data) {
-    mMDChannel.invokeMethod('sendData', data);
+  void sendDataToTask(Object data, {String serviceId = 'default'}) {
+    mMDChannel.invokeMethod('sendData', {
+      'serviceId': serviceId,
+      'data': data,
+    });
   }
 
   // ====================== Utility ======================

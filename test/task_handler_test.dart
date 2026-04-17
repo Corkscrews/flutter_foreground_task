@@ -24,7 +24,9 @@ void main() {
       (MethodCall methodCall) async {
         final String method = methodCall.method;
         if (method == 'sendData') {
-          final dynamic data = methodCall.arguments;
+          final args = methodCall.arguments;
+          final dynamic data =
+              (args is Map) ? args['data'] : args;
           platformChannel.mBGChannel
               .invokeMethod(TaskEventMethod.onReceiveData, data);
         }

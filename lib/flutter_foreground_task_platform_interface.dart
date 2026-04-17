@@ -37,7 +37,8 @@ abstract class FlutterForegroundTaskPlatform extends PlatformInterface {
     required AndroidNotificationOptions androidNotificationOptions,
     required IOSNotificationOptions iosNotificationOptions,
     required ForegroundTaskOptions foregroundTaskOptions,
-    int? serviceId,
+    String serviceId = 'default',
+    int? notificationId,
     List<ForegroundServiceTypes>? serviceTypes,
     required String notificationTitle,
     required String notificationText,
@@ -49,11 +50,12 @@ abstract class FlutterForegroundTaskPlatform extends PlatformInterface {
     throw UnimplementedError('startService() has not been implemented.');
   }
 
-  Future<void> restartService() {
+  Future<void> restartService({String serviceId = 'default'}) {
     throw UnimplementedError('restartService() has not been implemented.');
   }
 
   Future<void> updateService({
+    String serviceId = 'default',
     ForegroundTaskOptions? foregroundTaskOptions,
     String? notificationTitle,
     String? notificationText,
@@ -65,11 +67,11 @@ abstract class FlutterForegroundTaskPlatform extends PlatformInterface {
     throw UnimplementedError('updateService() has not been implemented.');
   }
 
-  Future<void> stopService() {
+  Future<void> stopService({String serviceId = 'default'}) {
     throw UnimplementedError('stopService() has not been implemented.');
   }
 
-  Future<bool> get isRunningService {
+  Future<bool> isRunningService({String serviceId = 'default'}) {
     throw UnimplementedError('isRunningService has not been implemented.');
   }
 
@@ -83,7 +85,7 @@ abstract class FlutterForegroundTaskPlatform extends PlatformInterface {
 
   // =================== Communication ===================
 
-  void sendDataToTask(Object data) {
+  void sendDataToTask(Object data, {String serviceId = 'default'}) {
     throw UnimplementedError('sendDataToTask() has not been implemented.');
   }
 

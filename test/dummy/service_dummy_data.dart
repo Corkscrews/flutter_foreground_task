@@ -37,7 +37,7 @@ class ServiceDummyData {
     allowWakeLock: true,
   );
 
-  final int serviceId = 200;
+  final int notificationId = 200;
 
   final String notificationTitle = 'title';
 
@@ -57,7 +57,7 @@ class ServiceDummyData {
 
   Map<String, dynamic> getStartServiceArgs(Platform platform) {
     return ServiceStartOptions(
-      serviceId: serviceId,
+      notificationId: notificationId,
       androidNotificationOptions: androidNotificationOptions,
       iosNotificationOptions: iosNotificationOptions,
       foregroundTaskOptions: foregroundTaskOptions,

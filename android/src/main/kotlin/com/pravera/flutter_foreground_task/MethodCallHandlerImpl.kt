@@ -6,6 +6,7 @@ import android.content.Intent
 
 import com.pravera.flutter_foreground_task.errors.ActivityNotAttachedException
 import com.pravera.flutter_foreground_task.models.NotificationPermission
+import com.pravera.flutter_foreground_task.service.FlutterForegroundServiceRegistry
 import com.pravera.flutter_foreground_task.service.NotificationPermissionCallback
 import com.pravera.flutter_foreground_task.service.ServiceProvider
 import com.pravera.flutter_foreground_task.utils.ErrorHandleUtils
@@ -28,6 +29,12 @@ class MethodCallHandlerImpl(private val context: Context, private val provider: 
     private var activity: Activity? = null
     private var methodCodes: MutableMap<Int, Int> = mutableMapOf()
     private var methodResults: MutableMap<Int, MethodChannel.Result> = mutableMapOf()
+
+    private fun extractServiceId(args: Any?): String {
+        val map = args as? Map<*, *>
+        return map?.get("serviceId") as? String
+            ?: FlutterForegroundServiceRegistry.DEFAULT_ID
+    }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         val args = call.arguments
@@ -56,29 +63,46 @@ class MethodCallHandlerImpl(private val context: Context, private val provider: 
                 }
 
                 "startService" -> {
-                    provider.getForegroundServiceManager().start(context, args)
+                    val serviceId = extractServiceId(args)
+                    provider.getForegroundServiceManager().start(context, serviceId, args)
                     result.success(true)
                 }
 
                 "restartService" -> {
-                    provider.getForegroundServiceManager().restart(context)
+                    val serviceId = extractServiceId(args)
+                    provider.getForegroundServiceManager().restart(context, serviceId)
                     result.success(true)
                 }
 
                 "updateService" -> {
-                    provider.getForegroundServiceManager().update(context, args)
+                    val serviceId = extractServiceId(args)
+                    provider.getForegroundServiceManager().update(context, serviceId, args)
                     result.success(true)
                 }
 
                 "stopService" -> {
-                    provider.getForegroundServiceManager().stop(context)
+                    val serviceId = extractServiceId(args)
+                    provider.getForegroundServiceManager().stop(context, serviceId)
                     result.success(true)
                 }
 
-                "sendData" -> provider.getForegroundServiceManager().sendData(args)
+                "sendData" -> {
+                    val map = args as? Map<*, *>
+                    if (map != null) {
+                        val serviceId = map["serviceId"] as? String
+                            ?: FlutterForegroundServiceRegistry.DEFAULT_ID
+                        val data = map["data"]
+                        provider.getForegroundServiceManager().sendData(serviceId, data)
+                    } else {
+                        provider.getForegroundServiceManager().sendData(
+                            FlutterForegroundServiceRegistry.DEFAULT_ID, args)
+                    }
+                }
 
-                "isRunningService" ->
-                    result.success(provider.getForegroundServiceManager().isRunningService())
+                "isRunningService" -> {
+                    val serviceId = extractServiceId(args)
+                    result.success(provider.getForegroundServiceManager().isRunningService(serviceId))
+                }
 
                 "attachedActivity" -> result.success(activity != null)
 
