@@ -45,9 +45,18 @@ class RebootReceiver : BroadcastReceiver() {
             return startForegroundService(context)
         }
 
-        // Check whether to start the service on my package replaced intent.
-        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED && options.autoRunOnMyPackageReplaced) {
-            return startForegroundService(context)
+        // Handle app update: cancel stale restart alarms and either restart the
+        // service or mark it stopped so zombie restarts don't freeze the app.
+        // See: https://github.com/Dev-hwang/flutter_foreground_task/issues/366
+        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            RestartReceiver.cancelRestartAlarm(context)
+
+            if (options.autoRunOnMyPackageReplaced) {
+                return startForegroundService(context)
+            } else {
+                ForegroundServiceStatus.setData(context, ForegroundServiceAction.API_STOP)
+                return
+            }
         }
     }
 
