@@ -2,12 +2,13 @@ package com.pravera.flutter_foreground_task.models
 
 import android.content.Context
 import com.pravera.flutter_foreground_task.PreferencesKey as PrefsKey
+import com.pravera.flutter_foreground_task.storage.ForegroundTaskStorageProvider
 
 data class ForegroundServiceStatus(val action: String) {
     companion object {
         fun getData(context: Context): ForegroundServiceStatus {
-            val prefs = context.getSharedPreferences(
-                PrefsKey.FOREGROUND_SERVICE_STATUS_PREFS, Context.MODE_PRIVATE)
+            val prefs = ForegroundTaskStorageProvider.getPreferences(
+                context, PrefsKey.FOREGROUND_SERVICE_STATUS_PREFS)
 
             val action = prefs.getString(PrefsKey.FOREGROUND_SERVICE_ACTION, null)
                 ?: ForegroundServiceAction.API_STOP
@@ -16,8 +17,8 @@ data class ForegroundServiceStatus(val action: String) {
         }
 
         fun setData(context: Context, action: String) {
-            val prefs = context.getSharedPreferences(
-                PrefsKey.FOREGROUND_SERVICE_STATUS_PREFS, Context.MODE_PRIVATE)
+            val prefs = ForegroundTaskStorageProvider.getPreferences(
+                context, PrefsKey.FOREGROUND_SERVICE_STATUS_PREFS)
 
             with(prefs.edit()) {
                 putString(PrefsKey.FOREGROUND_SERVICE_ACTION, action)

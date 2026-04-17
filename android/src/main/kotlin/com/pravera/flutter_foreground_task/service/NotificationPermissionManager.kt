@@ -9,6 +9,7 @@ import androidx.annotation.RequiresApi
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.pravera.flutter_foreground_task.PreferencesKey
+import com.pravera.flutter_foreground_task.storage.ForegroundTaskStorageProvider
 import com.pravera.flutter_foreground_task.RequestCode
 import com.pravera.flutter_foreground_task.errors.PermissionRequestCancelledException
 import com.pravera.flutter_foreground_task.models.NotificationPermission
@@ -60,8 +61,8 @@ class NotificationPermissionManager : PluginRegistry.RequestPermissionsResultLis
     }
 
     private fun Context.setPrevPermissionStatus(permission: String, status: NotificationPermission) {
-        val prefs = getSharedPreferences(
-            PreferencesKey.NOTIFICATION_PERMISSION_STATUS_PREFS, Context.MODE_PRIVATE) ?: return
+        val prefs = ForegroundTaskStorageProvider.getPreferences(
+            this, PreferencesKey.NOTIFICATION_PERMISSION_STATUS_PREFS)
         with (prefs.edit()) {
             putString(permission, status.toString())
             commit()
@@ -69,8 +70,8 @@ class NotificationPermissionManager : PluginRegistry.RequestPermissionsResultLis
     }
 
     private fun Context.getPrevPermissionStatus(permission: String): NotificationPermission? {
-        val prefs = getSharedPreferences(
-            PreferencesKey.NOTIFICATION_PERMISSION_STATUS_PREFS, Context.MODE_PRIVATE) ?: return null
+        val prefs = ForegroundTaskStorageProvider.getPreferences(
+            this, PreferencesKey.NOTIFICATION_PERMISSION_STATUS_PREFS)
         val value = prefs.getString(permission, null) ?: return null
         return NotificationPermission.valueOf(value)
     }

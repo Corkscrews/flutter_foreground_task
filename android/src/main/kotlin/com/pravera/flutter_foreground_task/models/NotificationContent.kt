@@ -2,6 +2,7 @@ package com.pravera.flutter_foreground_task.models
 
 import android.content.Context
 import com.pravera.flutter_foreground_task.PreferencesKey as PrefsKey
+import com.pravera.flutter_foreground_task.storage.ForegroundTaskStorageProvider
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -14,8 +15,8 @@ data class NotificationContent(
 ) {
     companion object {
         fun getData(context: Context): NotificationContent {
-            val prefs = context.getSharedPreferences(
-                PrefsKey.NOTIFICATION_OPTIONS_PREFS, Context.MODE_PRIVATE)
+            val prefs = ForegroundTaskStorageProvider.getPreferences(
+                context, PrefsKey.NOTIFICATION_OPTIONS_PREFS)
 
             val title = prefs.getString(PrefsKey.NOTIFICATION_CONTENT_TITLE, null) ?: ""
             val text = prefs.getString(PrefsKey.NOTIFICATION_CONTENT_TEXT, null) ?: ""
@@ -48,8 +49,8 @@ data class NotificationContent(
         }
 
         fun setData(context: Context, map: Map<*, *>?) {
-            val prefs = context.getSharedPreferences(
-                PrefsKey.NOTIFICATION_OPTIONS_PREFS, Context.MODE_PRIVATE)
+            val prefs = ForegroundTaskStorageProvider.getPreferences(
+                context, PrefsKey.NOTIFICATION_OPTIONS_PREFS)
 
             val title = map?.get(PrefsKey.NOTIFICATION_CONTENT_TITLE) as? String ?: ""
             val text = map?.get(PrefsKey.NOTIFICATION_CONTENT_TEXT) as? String ?: ""
@@ -79,8 +80,8 @@ data class NotificationContent(
         }
 
         fun updateData(context: Context, map: Map<*, *>?) {
-            val prefs = context.getSharedPreferences(
-                PrefsKey.NOTIFICATION_OPTIONS_PREFS, Context.MODE_PRIVATE)
+            val prefs = ForegroundTaskStorageProvider.getPreferences(
+                context, PrefsKey.NOTIFICATION_OPTIONS_PREFS)
 
             val title = map?.get(PrefsKey.NOTIFICATION_CONTENT_TITLE) as? String
             val text = map?.get(PrefsKey.NOTIFICATION_CONTENT_TEXT) as? String
@@ -110,8 +111,8 @@ data class NotificationContent(
         }
 
         fun clearData(context: Context) {
-            val prefs = context.getSharedPreferences(
-                PrefsKey.NOTIFICATION_OPTIONS_PREFS, Context.MODE_PRIVATE)
+            val prefs = ForegroundTaskStorageProvider.getPreferences(
+                context, PrefsKey.NOTIFICATION_OPTIONS_PREFS)
 
             with(prefs.edit()) {
                 clear()

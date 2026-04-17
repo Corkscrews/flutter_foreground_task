@@ -12,6 +12,7 @@ import com.pravera.flutter_foreground_task.models.ForegroundTaskData
 import com.pravera.flutter_foreground_task.models.ForegroundTaskOptions
 import com.pravera.flutter_foreground_task.models.NotificationContent
 import com.pravera.flutter_foreground_task.models.NotificationOptions
+import com.pravera.flutter_foreground_task.storage.ForegroundTaskStorageProvider
 
 /**
  * A class that provides foreground service control and management functions.
@@ -28,6 +29,8 @@ class ForegroundServiceManager {
 
 		val nIntent = Intent(context, ForegroundService::class.java)
 		val argsMap = arguments as? Map<*, *>
+		val storagePrefix = argsMap?.get("storagePrefix") as? String
+		ForegroundTaskStorageProvider.configure(storagePrefix)
 		ForegroundServiceStatus.setData(context, ForegroundServiceAction.API_START)
 		ForegroundServiceTypes.setData(context, argsMap)
 		NotificationOptions.setData(context, argsMap)

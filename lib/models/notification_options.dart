@@ -18,6 +18,7 @@ class AndroidNotificationOptions {
     this.showBadge = false,
     this.onlyAlertOnce = false,
     this.visibility = NotificationVisibility.VISIBILITY_PUBLIC,
+    this.storagePrefix,
   })  : assert(channelId.isNotEmpty),
         assert(channelName.isNotEmpty);
 
@@ -79,6 +80,16 @@ class AndroidNotificationOptions {
   /// The default is `NotificationVisibility.VISIBILITY_PUBLIC`.
   final NotificationVisibility visibility;
 
+  /// Custom prefix for Android `SharedPreferences` file names.
+  ///
+  /// By default the library uses named preference files prefixed with
+  /// `com.pravera.flutter_foreground_task.prefs.` that are fully isolated
+  /// from the host app's default preferences. Override this when you need
+  /// a specific prefix, for example to share state with another component.
+  ///
+  /// Passing `null` (the default) keeps the library's own prefix.
+  final String? storagePrefix;
+
   /// Returns the data fields of [AndroidNotificationOptions] in JSON format.
   Map<String, dynamic> toJson() {
     return {
@@ -94,6 +105,7 @@ class AndroidNotificationOptions {
       'showBadge': showBadge,
       'onlyAlertOnce': onlyAlertOnce,
       'visibility': visibility.rawValue,
+      if (storagePrefix != null) 'storagePrefix': storagePrefix,
     };
   }
 
@@ -110,6 +122,7 @@ class AndroidNotificationOptions {
     bool? showBadge,
     bool? onlyAlertOnce,
     NotificationVisibility? visibility,
+    String? storagePrefix,
   }) =>
       AndroidNotificationOptions(
         channelId: channelId ?? this.channelId,
@@ -123,6 +136,7 @@ class AndroidNotificationOptions {
         showBadge: showBadge ?? this.showBadge,
         onlyAlertOnce: onlyAlertOnce ?? this.onlyAlertOnce,
         visibility: visibility ?? this.visibility,
+        storagePrefix: storagePrefix ?? this.storagePrefix,
       );
 }
 

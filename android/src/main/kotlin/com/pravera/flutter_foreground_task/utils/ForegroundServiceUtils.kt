@@ -8,6 +8,7 @@ import android.content.pm.ServiceInfo
 import android.util.Log
 import com.pravera.flutter_foreground_task.service.ForegroundService
 import com.pravera.flutter_foreground_task.PreferencesKey as PrefsKey
+import com.pravera.flutter_foreground_task.storage.ForegroundTaskStorageProvider
 
 class ForegroundServiceUtils {
     companion object {
@@ -15,7 +16,7 @@ class ForegroundServiceUtils {
 
         fun isSetStopWithTaskFlag(context: Context): Boolean {
             try {
-                val prefs = context.getSharedPreferences(PrefsKey.FOREGROUND_TASK_OPTIONS_PREFS, Context.MODE_PRIVATE)
+                val prefs = ForegroundTaskStorageProvider.getPreferences(context, PrefsKey.FOREGROUND_TASK_OPTIONS_PREFS)
                 if (prefs.contains(PrefsKey.STOP_WITH_TASK))
                   return prefs.getBoolean(PrefsKey.STOP_WITH_TASK, false)
 

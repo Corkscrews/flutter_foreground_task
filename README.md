@@ -94,6 +94,25 @@ As mentioned in the Android guidelines, to start a FG service on Android 14+, yo
 > 
 > You can find how to test this behavior and more details at this [link](https://developer.android.com/about/versions/15/behavior-changes-15#fgs-hardening).
 
+**Android Persistence (SharedPreferences)**:
+
+The library persists service state and notification configuration to **named `SharedPreferences` files** prefixed with `com.pravera.flutter_foreground_task.prefs.`. These files are fully isolated from the app's default preferences and require no action from the developer.
+
+If you need a custom prefix (e.g. to share state with another component), pass `storagePrefix` in `AndroidNotificationOptions`:
+
+```dart
+FlutterForegroundTask.init(
+  androidNotificationOptions: AndroidNotificationOptions(
+    channelId: 'foreground_service',
+    channelName: 'Foreground Service',
+    storagePrefix: 'com.example.custom.prefs.',
+  ),
+  // ...
+);
+```
+
+For a full list of persisted keys and architecture details, see [android_shared_preferences_usage.md](documentation/android_shared_preferences_usage.md).
+
 ### :baby_chick: iOS
 
 You can also run `flutter_foreground_task` on the iOS platform. However, it has the following limitations.
