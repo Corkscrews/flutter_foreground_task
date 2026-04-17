@@ -231,6 +231,26 @@ void main() {
         ),
       );
     });
+
+    test('updateIOSContinuedProcessingTaskProgress (no-op on Android)',
+        () async {
+      platformChannel.platform = FakePlatform(operatingSystem: platform);
+
+      await FlutterForegroundTask.updateIOSContinuedProcessingTaskProgress(
+        progress: 0.5,
+      );
+      expect(methodCallHandler.log, isEmpty);
+    });
+
+    test('isIOSContinuedProcessingTaskSupported (always false on Android)',
+        () async {
+      platformChannel.platform = FakePlatform(operatingSystem: platform);
+
+      final bool result =
+          await FlutterForegroundTask.isIOSContinuedProcessingTaskSupported;
+      expect(result, false);
+      expect(methodCallHandler.log, isEmpty);
+    });
   });
 
   group('iOS', () {
@@ -374,6 +394,132 @@ void main() {
       expect(result, true);
       expect(methodCallHandler.log, isEmpty);
     });
+
+    test('updateIOSContinuedProcessingTaskProgress', () async {
+      platformChannel.platform = FakePlatform(operatingSystem: platform);
+
+      await FlutterForegroundTask.updateIOSContinuedProcessingTaskProgress(
+        progress: 0.25,
+      );
+      expect(
+        methodCallHandler.log.last,
+        isMethodCall(
+          UtilityMethod.updateIOSContinuedProcessingTaskProgress,
+          arguments: {'progress': 0.25},
+        ),
+      );
+    });
+
+    test(
+      'updateIOSContinuedProcessingTaskProgress clamps out-of-range values',
+      () async {
+        platformChannel.platform = FakePlatform(operatingSystem: platform);
+
+        await FlutterForegroundTask.updateIOSContinuedProcessingTaskProgress(
+          progress: -0.5,
+        );
+        expect(
+          methodCallHandler.log.last,
+          isMethodCall(
+            UtilityMethod.updateIOSContinuedProcessingTaskProgress,
+            arguments: {'progress': 0.0},
+          ),
+        );
+
+        await FlutterForegroundTask.updateIOSContinuedProcessingTaskProgress(
+          progress: 1.5,
+        );
+        expect(
+          methodCallHandler.log.last,
+          isMethodCall(
+            UtilityMethod.updateIOSContinuedProcessingTaskProgress,
+            arguments: {'progress': 1.0},
+          ),
+        );
+      },
+    );
+
+    test('isIOSContinuedProcessingTaskSupported', () async {
+      platformChannel.platform = FakePlatform(operatingSystem: platform);
+
+      final bool result =
+          await FlutterForegroundTask.isIOSContinuedProcessingTaskSupported;
+      expect(result, false);
+      expect(
+        methodCallHandler.log.last,
+        isMethodCall(
+          UtilityMethod.isIOSContinuedProcessingTaskSupported,
+          arguments: null,
+        ),
+      );
+    });
+  });
+
+  group('IOSContinuedProcessingTaskOptions', () {
+    test('toJson serializes all fields with defaults', () {
+      const options = IOSContinuedProcessingTaskOptions(
+        identifier: 'com.example.upload',
+        title: 'Uploading',
+      );
+
+      expect(options.toJson(), {
+        'identifier': 'com.example.upload',
+        'title': 'Uploading',
+        'subtitle': null,
+        'submissionStrategy': 'queue',
+      });
+    });
+
+    test('toJson serializes all fields with overrides', () {
+      const options = IOSContinuedProcessingTaskOptions(
+        identifier: 'com.example.upload',
+        title: 'Uploading',
+        subtitle: 'recording.m4a',
+        submissionStrategy: IOSContinuedProcessingSubmissionStrategy.fail,
+      );
+
+      expect(options.toJson(), {
+        'identifier': 'com.example.upload',
+        'title': 'Uploading',
+        'subtitle': 'recording.m4a',
+        'submissionStrategy': 'fail',
+      });
+    });
+
+    test('IOSNotificationOptions embeds continuedProcessingTask only when set',
+        () {
+      const withoutTask = IOSNotificationOptions();
+      expect(withoutTask.toJson().containsKey('continuedProcessingTask'),
+          isFalse);
+
+      const withTask = IOSNotificationOptions(
+        continuedProcessingTask: IOSContinuedProcessingTaskOptions(
+          identifier: 'com.example.upload',
+          title: 'Uploading',
+        ),
+      );
+      final json = withTask.toJson();
+      expect(json['continuedProcessingTask'], isA<Map<String, dynamic>>());
+      expect(
+        json['continuedProcessingTask']['identifier'],
+        'com.example.upload',
+      );
+    });
+
+    test('copyWith preserves existing values', () {
+      const original = IOSContinuedProcessingTaskOptions(
+        identifier: 'com.example.upload',
+        title: 'Uploading',
+        subtitle: 'recording.m4a',
+        submissionStrategy: IOSContinuedProcessingSubmissionStrategy.fail,
+      );
+
+      final copy = original.copyWith(title: 'Syncing');
+      expect(copy.identifier, original.identifier);
+      expect(copy.title, 'Syncing');
+      expect(copy.subtitle, original.subtitle);
+      expect(copy.submissionStrategy, original.submissionStrategy);
+    });
   });
 }
 
@@ -399,6 +545,10 @@ class UtilityMethod {
   static const String canScheduleExactAlarms = 'canScheduleExactAlarms';
   static const String openAlarmsAndRemindersSettings =
       'openAlarmsAndRemindersSettings';
+  static const String updateIOSContinuedProcessingTaskProgress =
+      'updateIOSContinuedProcessingTaskProgress';
+  static const String isIOSContinuedProcessingTaskSupported =
+      'isIOSContinuedProcessingTaskSupported';
 
   static Set<String> getImplementation(Platform platform) {
     if (platform.isAndroid) {
@@ -424,6 +574,8 @@ class UtilityMethod {
         isAppOnForeground,
         checkNotificationPermission,
         requestNotificationPermission,
+        updateIOSContinuedProcessingTaskProgress,
+        isIOSContinuedProcessingTaskSupported,
       };
     }
 
@@ -487,6 +639,21 @@ class UtilityMethodCallHandler {
     } else if (method == UtilityMethod.canScheduleExactAlarms) {
       return false;
     } else if (method == UtilityMethod.openAlarmsAndRemindersSettings) {
+      return false;
+    } else if (method ==
+        UtilityMethod.updateIOSContinuedProcessingTaskProgress) {
+      if (arguments is! Map) {
+        throw ArgumentError('Expected a Map for progress argument.');
+      }
+      final progress = arguments['progress'];
+      if (progress is! double) {
+        throw ArgumentError('progress must be a double.');
+      }
+      if (progress < 0.0 || progress > 1.0) {
+        throw ArgumentError('progress must be clamped to 0.0..1.0.');
+      }
+      return Future.value();
+    } else if (method == UtilityMethod.isIOSContinuedProcessingTaskSupported) {
       return false;
     }
 

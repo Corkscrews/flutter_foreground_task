@@ -153,4 +153,18 @@ abstract class FlutterForegroundTaskPlatform extends PlatformInterface {
     throw UnimplementedError(
         'openAlarmsAndRemindersSettings() has not been implemented.');
   }
+
+  // ======= iOS BGContinuedProcessingTask (iOS 26+) =======
+
+  Future<void> updateIOSContinuedProcessingTaskProgress({
+    required double progress,
+  }) {
+    throw UnimplementedError(
+        'updateIOSContinuedProcessingTaskProgress() has not been implemented.');
+  }
+
+  Future<bool> get isIOSContinuedProcessingTaskSupported {
+    throw UnimplementedError(
+        'isIOSContinuedProcessingTaskSupported has not been implemented.');
+  }
 }

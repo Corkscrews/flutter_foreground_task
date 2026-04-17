@@ -421,4 +421,29 @@ class FlutterForegroundTask {
   /// Using this permission may make app distribution difficult due to Google policy.
   static Future<bool> openAlarmsAndRemindersSettings() =>
       _platform.openAlarmsAndRemindersSettings();
+
+  // ======= iOS BGContinuedProcessingTask (iOS 26+) =======
+
+  /// Updates the progress reported to the iOS `BGContinuedProcessingTask`
+  /// submitted when the service started.
+  ///
+  /// [progress] must be in the range `0.0` (just started) to `1.0` (done) and
+  /// is clamped automatically. Call this method at least once per reporting
+  /// interval — the system will expire a continued processing task that stops
+  /// reporting progress.
+  ///
+  /// This is a no-op on Android and on iOS versions prior to 26, as well as
+  /// when the service was started without
+  /// [IOSContinuedProcessingTaskOptions].
+  static Future<void> updateIOSContinuedProcessingTaskProgress({
+    required double progress,
+  }) =>
+      _platform.updateIOSContinuedProcessingTaskProgress(progress: progress);
+
+  /// Returns whether the current iOS version supports
+  /// `BGContinuedProcessingTask` (iOS 26+).
+  ///
+  /// Always returns `false` on Android and on iOS versions prior to 26.
+  static Future<bool> get isIOSContinuedProcessingTaskSupported =>
+      _platform.isIOSContinuedProcessingTaskSupported;
 }

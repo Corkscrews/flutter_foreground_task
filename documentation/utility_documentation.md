@@ -156,3 +156,30 @@ Using this permission may make app distribution difficult due to Google policy.
 ```dart
 Future<bool> function() => FlutterForegroundTask.openAlarmsAndRemindersSettings();
 ```
+
+### :lollipop: updateIOSContinuedProcessingTaskProgress (iOS 26+)
+
+Updates the progress reported to the iOS 26+ `BGContinuedProcessingTask`
+submitted when the service started. Clamped to `0.0...1.0`.
+
+No-op on Android, on iOS versions prior to 26, and when the service was
+started without `IOSContinuedProcessingTaskOptions`.
+
+> **Warning**
+> The system will expire a `BGContinuedProcessingTask` that stops reporting
+> progress. Call this at least once per reporting interval (e.g. per chunk
+> uploaded, per frame rendered).
+
+```dart
+Future<void> function() =>
+    FlutterForegroundTask.updateIOSContinuedProcessingTaskProgress(progress: 0.42);
+```
+
+### :lollipop: isIOSContinuedProcessingTaskSupported (iOS 26+)
+
+Returns whether the current iOS version supports `BGContinuedProcessingTask`.
+Always returns `false` on Android and on iOS versions prior to 26.
+
+```dart
+Future<bool> function() => FlutterForegroundTask.isIOSContinuedProcessingTaskSupported;
+```

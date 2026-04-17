@@ -86,6 +86,10 @@ public class SwiftFlutterForegroundTaskPlugin: NSObject, FlutterPlugin {
           UIControl().sendAction(#selector(URLSessionTask.suspend), to: UIApplication.shared, for: nil)
         case "isAppOnForeground":
           result(UIApplication.shared.applicationState == .active)
+        case "updateIOSContinuedProcessingTaskProgress":
+          handleUpdateContinuedProcessingTaskProgress(args: args, result: result)
+        case "isIOSContinuedProcessingTaskSupported":
+          result(IOSContinuedProcessingTaskSupport.isSupported)
         default:
           result(FlutterMethodNotImplemented)
       }
@@ -95,6 +99,20 @@ public class SwiftFlutterForegroundTaskPlugin: NSObject, FlutterPlugin {
       let flutterError = FlutterError(code: code, message: message, details: nil)
       result(flutterError)
     }
+  }
+  
+  private func handleUpdateContinuedProcessingTaskProgress(args: Any?, result: @escaping FlutterResult) {
+    guard let dict = args as? [String: Any],
+          let rawProgress = dict["progress"] as? Double else {
+      result(FlutterError(code: "INVALID_ARGS",
+                          message: "`progress` (Double, 0.0...1.0) is required.",
+                          details: nil))
+      return
+    }
+    if #available(iOS 10.0, *) {
+      BackgroundService.sharedInstance.updateContinuedProcessingTaskProgress(rawProgress)
+    }
+    result(nil)
   }
   
   // ================== App Lifecycle ===================

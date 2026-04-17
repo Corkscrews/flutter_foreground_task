@@ -611,6 +611,8 @@ Go [here](./documentation/utility_documentation.md) to learn about the `utility`
 
 Go [here](./documentation/migration_documentation.md) to `migrate` to the new version.
 
+Go [here](./documentation/ios_continued_processing_task.md) to set up iOS 26+ `BGContinuedProcessingTask` support for long-running user-initiated work.
+
 ## Support
 
 If you find any bugs or issues while using the plugin, please register an issues on [GitHub](https://github.com/Dev-hwang/flutter_foreground_task/issues). You can also contact us at <hwj930513@naver.com>.

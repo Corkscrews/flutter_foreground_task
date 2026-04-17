@@ -132,6 +132,7 @@ class IOSNotificationOptions {
   const IOSNotificationOptions({
     this.showNotification = true,
     this.playSound = false,
+    this.continuedProcessingTask,
   });
 
   /// Whether to show notifications.
@@ -142,11 +143,26 @@ class IOSNotificationOptions {
   /// The default is `false`.
   final bool playSound;
 
+  /// Options for submitting an iOS 26+ `BGContinuedProcessingTask` alongside
+  /// the service. When non-null and the device runs iOS 26 or later, starting
+  /// the service submits a continued processing task so the system can manage
+  /// progress UI and continue the work if the user backgrounds the app.
+  ///
+  /// On older iOS versions this value is ignored — the service uses the
+  /// legacy background execution model.
+  ///
+  /// IMPORTANT: Apple requires the continued processing task to be submitted
+  /// in direct response to a user action. `startService` must therefore be
+  /// invoked synchronously from an explicit user gesture (e.g. a button tap).
+  final IOSContinuedProcessingTaskOptions? continuedProcessingTask;
+
   /// Returns the data fields of [IOSNotificationOptions] in JSON format.
   Map<String, dynamic> toJson() {
     return {
       'showNotification': showNotification,
       'playSound': playSound,
+      if (continuedProcessingTask != null)
+        'continuedProcessingTask': continuedProcessingTask!.toJson(),
     };
   }
 
@@ -154,9 +170,109 @@ class IOSNotificationOptions {
   IOSNotificationOptions copyWith({
     bool? showNotification,
     bool? playSound,
+    IOSContinuedProcessingTaskOptions? continuedProcessingTask,
   }) =>
       IOSNotificationOptions(
         showNotification: showNotification ?? this.showNotification,
         playSound: playSound ?? this.playSound,
+        continuedProcessingTask:
+            continuedProcessingTask ?? this.continuedProcessingTask,
+      );
+}
+
+/// Submission strategy for a `BGContinuedProcessingTaskRequest`.
+///
+/// Mirrors `BGContinuedProcessingTaskRequest.SubmissionStrategy` introduced
+/// in iOS 26.
+enum IOSContinuedProcessingSubmissionStrategy {
+  /// Let the system queue the request if it can't run immediately.
+  /// This is the system default and is appropriate when the user can tolerate
+  /// a short delay before the work begins.
+  queue('queue'),
+
+  /// Fail the submission immediately if the system cannot start the task
+  /// right away. Use this when the user is actively waiting and a deferred
+  /// start would be worse than an error.
+  fail('fail');
+
+  const IOSContinuedProcessingSubmissionStrategy(this.rawValue);
+
+  /// The raw string value sent across the method channel to the native layer.
+  final String rawValue;
+}
+
+/// Options for an iOS 26+ `BGContinuedProcessingTask`.
+///
+/// When provided on [IOSNotificationOptions.continuedProcessingTask], starting
+/// the foreground service also submits a `BGContinuedProcessingTaskRequest`
+/// so the system:
+///
+/// - Shows a user-facing progress UI with a cancel affordance.
+/// - Continues executing the task when the app is backgrounded.
+/// - Reclaims execution time based on the progress you report rather than a
+///   hard time limit.
+///
+/// Setup checklist:
+///
+/// 1. Enable the *Background processing* capability in Xcode.
+/// 2. Add your `identifier` to `BGTaskSchedulerPermittedIdentifiers` in your
+///    app's `Info.plist`. A wildcard suffix (e.g. `com.example.app.upload.*`)
+///    is supported if you need per-invocation identifiers.
+/// 3. Call [FlutterForegroundTask.updateIOSContinuedProcessingTaskProgress]
+///    from your task handler at least once per reporting interval. The system
+///    will expire a task that stops reporting progress.
+/// 4. Stop the service (or let the task handler finish) to complete the task.
+///
+/// See: https://developer.apple.com/documentation/backgroundtasks/performing-long-running-tasks-on-ios-and-ipados
+class IOSContinuedProcessingTaskOptions {
+  /// Constructs an instance of [IOSContinuedProcessingTaskOptions].
+  const IOSContinuedProcessingTaskOptions({
+    required this.identifier,
+    required this.title,
+    this.subtitle,
+    this.submissionStrategy =
+        IOSContinuedProcessingSubmissionStrategy.queue,
+  }) : assert(identifier.length > 0),
+        assert(title.length > 0);
+
+  /// The `BGContinuedProcessingTaskRequest` identifier.
+  ///
+  /// Must exactly match one of the entries (or wildcard patterns) declared in
+  /// `BGTaskSchedulerPermittedIdentifiers` in the app's `Info.plist`.
+  final String identifier;
+
+  /// Localized title shown in the system progress UI while the task runs.
+  final String title;
+
+  /// Optional localized subtitle shown beneath the title in the system
+  /// progress UI.
+  final String? subtitle;
+
+  /// Submission strategy controlling how the system treats the request when
+  /// it cannot start the task immediately.
+  final IOSContinuedProcessingSubmissionStrategy submissionStrategy;
+
+  /// Returns the data fields in JSON format for the method channel.
+  Map<String, dynamic> toJson() {
+    return {
+      'identifier': identifier,
+      'title': title,
+      'subtitle': subtitle,
+      'submissionStrategy': submissionStrategy.rawValue,
+    };
+  }
+
+  /// Creates a copy of the object replaced with new values.
+  IOSContinuedProcessingTaskOptions copyWith({
+    String? identifier,
+    String? title,
+    String? subtitle,
+    IOSContinuedProcessingSubmissionStrategy? submissionStrategy,
+  }) =>
+      IOSContinuedProcessingTaskOptions(
+        identifier: identifier ?? this.identifier,
+        title: title ?? this.title,
+        subtitle: subtitle ?? this.subtitle,
+        submissionStrategy: submissionStrategy ?? this.submissionStrategy,
       );
 }
