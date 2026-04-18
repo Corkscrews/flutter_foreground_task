@@ -169,4 +169,22 @@ abstract class FlutterForegroundTaskPlatform extends PlatformInterface {
     throw UnimplementedError(
         'isIOSContinuedProcessingTaskSupported has not been implemented.');
   }
+
+  // ======= Debug helpers =======
+
+  /// Returns a platform-specific identifier for the OS thread currently
+  /// executing the method-channel handler.
+  ///
+  /// On Android this is `Process.myTid()`; on iOS it is
+  /// `pthread_mach_thread_np(pthread_self())`. Returns `null` on platforms
+  /// where it is not implemented.
+  ///
+  /// Use this from the UI isolate and from inside `TaskHandler.onStart` to
+  /// verify which `TaskExecutionMode` is actually in effect: matching TIDs
+  /// means both run on the same OS thread (merged), different TIDs means
+  /// they are on separate threads. See
+  /// `documentation/threading_model.md` for examples.
+  Future<int?> debugThreadId() {
+    throw UnimplementedError('debugThreadId() has not been implemented.');
+  }
 }

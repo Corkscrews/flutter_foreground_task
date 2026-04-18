@@ -197,6 +197,13 @@ void main() {
         throwsUnimplementedError,
       );
     });
+
+    test('debugThreadId throws UnimplementedError', () {
+      expect(
+        () => platform.debugThreadId(),
+        throwsUnimplementedError,
+      );
+    });
   });
 
   group('FlutterForegroundTaskPlatform instance', () {

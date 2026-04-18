@@ -193,6 +193,8 @@ void main() {
       expect(options.allowWifiLock, false);
       expect(options.allowAutoRestart, true);
       expect(options.stopWithTask, isNull);
+      // Default matches Flutter 3.29+ behavior; see TaskExecutionMode docs.
+      expect(options.executionMode, TaskExecutionMode.mergedEngine);
     });
 
     test('toJson includes all fields', () {
@@ -204,6 +206,7 @@ void main() {
         allowWifiLock: true,
         allowAutoRestart: false,
         stopWithTask: true,
+        executionMode: TaskExecutionMode.dedicatedEngine,
       );
       final json = options.toJson();
       expect(json['autoRunOnBoot'], true);
@@ -213,6 +216,25 @@ void main() {
       expect(json['allowAutoRestart'], false);
       expect(json['stopWithTask'], true);
       expect(json['taskEventAction'], isA<Map>());
+      expect(json['executionMode'], 'dedicatedEngine');
+    });
+
+    test('toJson defaults executionMode to mergedEngine', () {
+      final options = ForegroundTaskOptions(
+        eventAction: ForegroundTaskEventAction.nothing(),
+      );
+      expect(options.toJson()['executionMode'], 'mergedEngine');
+    });
+
+    test('copyWith replaces executionMode', () {
+      final original = ForegroundTaskOptions(
+        eventAction: ForegroundTaskEventAction.nothing(),
+      );
+      final copy = original.copyWith(
+        executionMode: TaskExecutionMode.backgroundIsolate,
+      );
+      expect(copy.executionMode, TaskExecutionMode.backgroundIsolate);
+      expect(copy.eventAction.type, original.eventAction.type);
     });
 
     test('toJson omits stopWithTask when null', () {
@@ -280,6 +302,31 @@ void main() {
       expect(copy.eventAction.interval, original.eventAction.interval);
       expect(copy.autoRunOnBoot, original.autoRunOnBoot);
       expect(copy.stopWithTask, original.stopWithTask);
+    });
+  });
+
+  group('TaskExecutionMode', () {
+    test('rawValues round-trip through fromRawValue', () {
+      for (final mode in TaskExecutionMode.values) {
+        expect(TaskExecutionMode.fromRawValue(mode.rawValue), mode);
+      }
+    });
+
+    test('fromRawValue falls back to mergedEngine for null/unknown', () {
+      expect(TaskExecutionMode.fromRawValue(null),
+          TaskExecutionMode.mergedEngine);
+      expect(TaskExecutionMode.fromRawValue('bogus'),
+          TaskExecutionMode.mergedEngine);
+      expect(TaskExecutionMode.fromRawValue(''),
+          TaskExecutionMode.mergedEngine);
+    });
+
+    test('rawValues are stable strings shared with native', () {
+      // These values are the public contract with the native side; changing
+      // them breaks persisted preferences.
+      expect(TaskExecutionMode.dedicatedEngine.rawValue, 'dedicatedEngine');
+      expect(TaskExecutionMode.mergedEngine.rawValue, 'mergedEngine');
+      expect(TaskExecutionMode.backgroundIsolate.rawValue, 'backgroundIsolate');
     });
   });
 

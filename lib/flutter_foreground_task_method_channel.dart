@@ -316,4 +316,22 @@ class MethodChannelFlutterForegroundTask extends FlutterForegroundTaskPlatform {
             .invokeMethod<bool>('isIOSContinuedProcessingTaskSupported') ??
         false;
   }
+
+  @override
+  Future<int?> debugThreadId() async {
+    // Prefer the background channel when it is wired, so calls made from
+    // inside a TaskHandler return the tid of the task isolate's OS thread.
+    // Fall back to the main method channel for callers on the UI isolate.
+    try {
+      final int? bg = await mBGChannel.invokeMethod<int>('debugThreadId');
+      if (bg != null) return bg;
+    } catch (_) {
+      // Background channel not set up (e.g. called from UI isolate).
+    }
+    try {
+      return await mMDChannel.invokeMethod<int>('debugThreadId');
+    } catch (_) {
+      return null;
+    }
+  }
 }

@@ -13,7 +13,8 @@ data class ForegroundTaskOptions(
     val allowWakeLock: Boolean,
     val allowWifiLock: Boolean,
     val allowAutoRestart: Boolean,
-    val stopWithTask: Boolean?
+    val stopWithTask: Boolean?,
+    val executionMode: TaskExecutionMode,
 ) {
     companion object {
         fun getData(context: Context, serviceId: String = FlutterForegroundServiceRegistry.DEFAULT_ID): ForegroundTaskOptions {
@@ -44,6 +45,9 @@ data class ForegroundTaskOptions(
                 prefs.getBoolean(PrefsKey.STOP_WITH_TASK, false)
               else
                 null
+            val executionMode = TaskExecutionMode.fromRawValue(
+                prefs.getString(PrefsKey.EXECUTION_MODE, null)
+            )
 
             return ForegroundTaskOptions(
                 eventAction = eventAction,
@@ -53,6 +57,7 @@ data class ForegroundTaskOptions(
                 allowWifiLock = allowWifiLock,
                 allowAutoRestart = allowAutoRestart,
                 stopWithTask = stopWithTask,
+                executionMode = executionMode,
             )
         }
 
@@ -72,6 +77,8 @@ data class ForegroundTaskOptions(
             val allowWifiLock = map?.get(PrefsKey.ALLOW_WIFI_LOCK) as? Boolean ?: false
             val allowAutoRestart = map?.get(PrefsKey.ALLOW_AUTO_RESTART) as? Boolean ?: false
             val stopWithTask = map?.get(PrefsKey.STOP_WITH_TASK) as? Boolean
+            val executionMode = map?.get(PrefsKey.EXECUTION_MODE) as? String
+                ?: TaskExecutionMode.MERGED_ENGINE.rawValue
 
             with(prefs.edit()) {
                 putString(PrefsKey.TASK_EVENT_ACTION, eventActionJsonString)
@@ -81,6 +88,7 @@ data class ForegroundTaskOptions(
                 putBoolean(PrefsKey.ALLOW_WIFI_LOCK, allowWifiLock)
                 putBoolean(PrefsKey.ALLOW_AUTO_RESTART, allowAutoRestart)
                 stopWithTask?.let { putBoolean(PrefsKey.STOP_WITH_TASK, it) } ?: remove(PrefsKey.STOP_WITH_TASK)
+                putString(PrefsKey.EXECUTION_MODE, executionMode)
                 commit()
             }
         }
@@ -101,6 +109,7 @@ data class ForegroundTaskOptions(
             val allowWifiLock = map?.get(PrefsKey.ALLOW_WIFI_LOCK) as? Boolean
             val allowAutoRestart = map?.get(PrefsKey.ALLOW_AUTO_RESTART) as? Boolean
             val stopWithTask = map?.get(PrefsKey.STOP_WITH_TASK) as? Boolean
+            val executionMode = map?.get(PrefsKey.EXECUTION_MODE) as? String
 
             with(prefs.edit()) {
                 eventActionJsonString?.let { putString(PrefsKey.TASK_EVENT_ACTION, it) }
@@ -110,6 +119,7 @@ data class ForegroundTaskOptions(
                 allowWifiLock?.let { putBoolean(PrefsKey.ALLOW_WIFI_LOCK, it) }
                 allowAutoRestart?.let { putBoolean(PrefsKey.ALLOW_AUTO_RESTART, it) }
                 stopWithTask?.let { putBoolean(PrefsKey.STOP_WITH_TASK, it) } ?: remove(PrefsKey.STOP_WITH_TASK)
+                executionMode?.let { putString(PrefsKey.EXECUTION_MODE, it) }
                 commit()
             }
         }

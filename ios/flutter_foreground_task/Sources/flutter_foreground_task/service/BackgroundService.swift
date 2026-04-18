@@ -250,6 +250,7 @@ class BackgroundService: NSObject {
       serviceStatus: backgroundServiceStatus,
       taskData: currForegroundTaskData,
       taskEventAction: currForegroundTaskOptions.eventAction,
+      requestedExecutionMode: currForegroundTaskOptions.executionMode,
       taskLifecycleListener: taskLifecycleListeners
     )
   }

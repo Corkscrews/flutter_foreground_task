@@ -30,6 +30,7 @@ export 'models/notification_permission.dart';
 export 'models/notification_priority.dart';
 export 'models/notification_visibility.dart';
 export 'models/service_request_result.dart';
+export 'models/task_execution_mode.dart';
 export 'ui/with_foreground_task.dart';
 export 'task_handler.dart';
 
@@ -349,4 +350,26 @@ class FlutterForegroundTask {
   /// Always returns `false` on Android and on iOS versions prior to 26.
   static Future<bool> get isIOSContinuedProcessingTaskSupported =>
       _platform.isIOSContinuedProcessingTaskSupported;
+
+  // ============== Debug helpers ==============
+
+  /// Returns the OS thread id for whichever thread services the plugin's
+  /// method channel in the current isolate.
+  ///
+  /// When called from the UI isolate this reflects the main platform
+  /// thread; when called from inside a `TaskHandler` it reflects the
+  /// background engine's thread.
+  ///
+  /// Use this to diagnose which [TaskExecutionMode] is actually in effect:
+  ///
+  /// ```dart
+  /// final uiTid = await FlutterForegroundTask.debugThreadId();
+  /// // Inside TaskHandler.onStart:
+  /// final taskTid = await FlutterForegroundTask.debugThreadId();
+  /// // uiTid == taskTid  → merged (same OS thread)
+  /// // uiTid != taskTid  → dedicated thread
+  /// ```
+  ///
+  /// Returns `null` when the platform does not implement it.
+  static Future<int?> debugThreadId() => _platform.debugThreadId();
 }

@@ -100,6 +100,40 @@ void main() {
     });
   });
 
+  group('debugThreadId', () {
+    test('prefers background channel result when available', () async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+        platformChannel.mBGChannel,
+        (MethodCall call) async =>
+            call.method == 'debugThreadId' ? 2424 : null,
+      );
+      // Main channel also answers, but the background value should win.
+      methodCallHandler.debugTidOverride = 1111;
+
+      final tid = await platformChannel.debugThreadId();
+      expect(tid, 2424);
+    });
+
+    test('falls back to main channel when background has no handler',
+        () async {
+      // No mock handler on mBGChannel: invokeMethod raises
+      // MissingPluginException, which should trigger the fallback.
+      methodCallHandler.debugTidOverride = 777;
+
+      final tid = await platformChannel.debugThreadId();
+      expect(tid, 777);
+    });
+
+    test('returns null when neither channel responds', () async {
+      methodCallHandler.debugTidOverride = null;
+      // mBGChannel has no handler and _MethodCallHandler returns null for the
+      // main-channel call, so the top-level helper should yield null.
+      final tid = await platformChannel.debugThreadId();
+      expect(tid, isNull);
+    });
+  });
+
   group('sendDataToTask', () {
     test('invokes sendData with serviceId', () {
       platformChannel.platform =
@@ -269,6 +303,7 @@ class _MethodCallHandler {
   _MethodCallHandler();
 
   final List<MethodCall> log = [];
+  int? debugTidOverride;
 
   Future<Object?>? onMethodCall(MethodCall methodCall) async {
     log.add(methodCall);
@@ -280,6 +315,8 @@ class _MethodCallHandler {
         return false;
       case 'sendData':
         return null;
+      case 'debugThreadId':
+        return debugTidOverride;
       default:
         return null;
     }
