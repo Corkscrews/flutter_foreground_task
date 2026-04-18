@@ -7,6 +7,8 @@ import 'package:flutter_foreground_task/flutter_foreground_task_platform_interfa
 import 'package:flutter_test/flutter_test.dart';
 import 'package:platform/platform.dart';
 
+const LocalPlatform hostPlatform = LocalPlatform();
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -101,36 +103,50 @@ void main() {
   });
 
   group('debugThreadId', () {
-    test('prefers background channel result when available', () async {
+    // The probe is now implemented via `package:universal_ffi/ffi.dart`
+    // inside the calling isolate (see `lib/utils/thread_id_probe.dart`).
+    // These tests assert on the
+    // shape of the result: on hosts where we resolve the symbol we expect
+    // a positive tid, on everything else we expect `null` rather than a
+    // bogus value.
+
+    test('does not hit either method channel', () async {
+      // Fail loudly if something starts routing `debugThreadId` through the
+      // plugin's MethodChannels again -- the whole point of the FFI rewrite
+      // is that the call stays in-process.
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(
         platformChannel.mBGChannel,
-        (MethodCall call) async =>
-            call.method == 'debugThreadId' ? 2424 : null,
+        (MethodCall call) async {
+          if (call.method == 'debugThreadId') {
+            fail('debugThreadId must not invoke the background channel.');
+          }
+          return null;
+        },
       );
-      // Main channel also answers, but the background value should win.
-      methodCallHandler.debugTidOverride = 1111;
-
-      final tid = await platformChannel.debugThreadId();
-      expect(tid, 2424);
-    });
-
-    test('falls back to main channel when background has no handler',
-        () async {
-      // No mock handler on mBGChannel: invokeMethod raises
-      // MissingPluginException, which should trigger the fallback.
-      methodCallHandler.debugTidOverride = 777;
-
-      final tid = await platformChannel.debugThreadId();
-      expect(tid, 777);
-    });
-
-    test('returns null when neither channel responds', () async {
       methodCallHandler.debugTidOverride = null;
-      // mBGChannel has no handler and _MethodCallHandler returns null for the
-      // main-channel call, so the top-level helper should yield null.
+      methodCallHandler.failIfDebugThreadIdCalled = true;
+
+      await platformChannel.debugThreadId();
+    });
+
+    test('returns a positive tid on supported hosts, null elsewhere',
+        () async {
       final tid = await platformChannel.debugThreadId();
-      expect(tid, isNull);
+      if (hostPlatform.isAndroid ||
+          hostPlatform.isIOS ||
+          hostPlatform.isMacOS) {
+        expect(tid, isNotNull);
+        expect(tid!, greaterThan(0));
+      } else {
+        expect(tid, isNull);
+      }
+    });
+
+    test('returns the same tid across calls on the same isolate', () async {
+      final first = await platformChannel.debugThreadId();
+      final second = await platformChannel.debugThreadId();
+      expect(first, equals(second));
     });
   });
 
@@ -303,7 +319,16 @@ class _MethodCallHandler {
   _MethodCallHandler();
 
   final List<MethodCall> log = [];
+
+  // Retained for signature compatibility with older tests; the FFI-based
+  // `debugThreadId` no longer routes through any MethodChannel, so this
+  // value is ignored.
   int? debugTidOverride;
+
+  // Set by tests that want to assert the helper never hits the main
+  // MethodChannel. The channel handler fails the test if it sees a
+  // `debugThreadId` invocation.
+  bool failIfDebugThreadIdCalled = false;
 
   Future<Object?>? onMethodCall(MethodCall methodCall) async {
     log.add(methodCall);
@@ -316,6 +341,9 @@ class _MethodCallHandler {
       case 'sendData':
         return null;
       case 'debugThreadId':
+        if (failIfDebugThreadIdCalled) {
+          fail('debugThreadId must not invoke the main method channel.');
+        }
         return debugTidOverride;
       default:
         return null;

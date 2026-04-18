@@ -76,8 +76,16 @@ falls back to `mergedEngine`.
 > **Important:** These flags stopped being honored in **Flutter 3.38**. On
 > engines that ignore them, `dedicatedEngine` will still compile and run, but
 > the secondary engine will end up on the platform thread just like
-> `mergedEngine`. Use `debugThreadId()` (below) to verify behavior on the
-> specific Flutter release you target.
+> `mergedEngine`.
+>
+> Use [`FlutterForegroundTask.debugThreadId()`](#runtime-verification-with-debugthreadid)
+> to tell the difference at runtime. The helper is now backed by an
+> isolate-side `package:universal_ffi/ffi.dart` probe (`gettid` on Android,
+> `pthread_mach_thread_np(pthread_self())` on iOS/macOS), so it reports the
+> OS thread of whichever isolate invoked it. Earlier versions of this plugin
+> implemented `debugThreadId()` via a `MethodChannel` round-trip, which
+> always returned the main platform thread and could not distinguish
+> `mergedEngine` from `dedicatedEngine`.
 
 ### Dart
 
@@ -109,22 +117,31 @@ guidance.
 The equivalent message is emitted on iOS when
 `FLTEnableMergedPlatformUIThread=false` is missing from `Info.plist`.
 
-## Verifying which mode is in effect: `debugThreadId()`
+## Runtime verification with `debugThreadId()`
 
-The plugin exposes a debug helper that returns the OS thread id of the thread
-servicing the plugin's method channel in the calling isolate:
+`FlutterForegroundTask.debugThreadId()` returns the OS thread id of the Dart
+isolate that calls it. The implementation lives in
+`lib/utils/thread_id_probe.dart` and uses `package:universal_ffi/ffi.dart`
+directly:
+
+- Android: `gettid()` from `libc.so` (returns a Linux TID).
+- iOS / macOS: `pthread_mach_thread_np(pthread_self())` from the main
+  process image (returns a `mach_port_t`).
+- Other platforms (Linux/Windows desktop, web): `null`.
+
+Because the probe runs inside the calling isolate, its answer reflects the
+true OS thread of that isolate — not the platform-channel handler thread.
+Compare one reading from the UI isolate with one from inside
+`TaskHandler.onStart`:
 
 ```dart
-// From the UI isolate
 final uiTid = await FlutterForegroundTask.debugThreadId();
-print('UI thread tid: $uiTid');
 
-// From inside a TaskHandler
 class MyTaskHandler extends TaskHandler {
   @override
   Future<void> onStart(DateTime timestamp, TaskStarter starter) async {
     final taskTid = await FlutterForegroundTask.debugThreadId();
-    print('Task thread tid: $taskTid');
+    print('uiTid=$uiTid taskTid=$taskTid');
   }
 
   // ...
@@ -133,16 +150,38 @@ class MyTaskHandler extends TaskHandler {
 
 Interpretation:
 
-- `uiTid == taskTid` → the TaskHandler is sharing the platform/UI thread
+- `uiTid == taskTid` -> the task isolate is sharing the platform/UI thread
   (`mergedEngine`, or `dedicatedEngine` on a Flutter release that no longer
   honors the opt-out flag).
-- `uiTid != taskTid` → the TaskHandler has its own OS thread
+- `uiTid != taskTid` -> the task isolate has its own OS thread
   (`dedicatedEngine` on a supported engine).
 
-On Android the value is `android.os.Process.myTid()`; on iOS it is
-`pthread_mach_thread_np(pthread_self())`. The helper returns `null` on
-platforms where it is not implemented. It is intended for debugging and
-diagnostics only — don't branch production logic on the return value.
+### Why the older `MethodChannel`-based helper was unreliable
+
+Earlier versions of this plugin implemented `debugThreadId()` by invoking a
+method on the plugin's platform channel that returned `Process.myTid()`
+(Android) or `pthread_mach_thread_np(pthread_self())` (iOS) from a default
+`MethodChannel.setMethodCallHandler` body. Flutter's platform-channel
+threading rules dispatch those handlers on the target engine's platform
+task runner — which, on Android and iOS, is the main thread for every
+`FlutterEngine` in the process unless the channel is built with a
+`BinaryMessenger.TaskQueue`. None of the plugin's channels used a Task
+Queue, so the helper always measured the main thread and returned the same
+TID whether `mergedEngine` or `dedicatedEngine` was active.
+
+See `documentation/merged_platform_ui_thread_mitigation.md` (Bug #1) for
+the full history and the fix plan that produced the current FFI-based
+implementation.
+
+### What to expect per configuration
+
+- Missing opt-out flag -> the plugin logs a warning and falls back to
+  `mergedEngine`; `uiTid == taskTid`.
+- Opt-out flag present on Flutter <= 3.37 -> `dedicatedEngine` behaves like
+  the legacy dedicated-thread model; `uiTid != taskTid`.
+- Opt-out flag present on Flutter 3.38+ -> the engine may still merge
+  threads. `debugThreadId()` will show `uiTid == taskTid` if that happened;
+  treat the effective mode as `mergedEngine` and surface it in your logs.
 
 ## FAQ
 
@@ -174,6 +213,10 @@ Double-check the flag is in the main `AndroidManifest.xml` of your
 exactly. On iOS make sure the key lives in the main app's `Info.plist` and the
 value is a boolean `<false/>`, not a string.
 
-If the flag is present and still gets overridden, you are likely on Flutter
-3.38+ where the opt-out was removed upstream — see
+If the flag is present and you still see merged-thread behavior, you are likely
+on Flutter 3.38+ where the opt-out was removed upstream — see
 [flutter/flutter#169339](https://github.com/flutter/flutter/issues/169339).
+Confirm by calling `FlutterForegroundTask.debugThreadId()` from the UI
+isolate and again from inside `TaskHandler.onStart`; equal values mean the
+runtime merged the threads despite the flag, and the task is effectively
+running in `mergedEngine` mode.

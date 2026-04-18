@@ -90,12 +90,6 @@ public class SwiftFlutterForegroundTaskPlugin: NSObject, FlutterPlugin {
           handleUpdateContinuedProcessingTaskProgress(args: args, result: result)
         case "isIOSContinuedProcessingTaskSupported":
           result(IOSContinuedProcessingTaskSupport.isSupported)
-        case "debugThreadId":
-          // Returns a stable identifier for whichever thread is executing
-          // this method channel call. Used by
-          // `FlutterForegroundTask.debugThreadId()` to verify which
-          // `TaskExecutionMode` is actually in effect.
-          result(Int(pthread_mach_thread_np(pthread_self())))
         default:
           result(FlutterMethodNotImplemented)
       }

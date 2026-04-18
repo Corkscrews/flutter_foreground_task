@@ -353,12 +353,12 @@ class FlutterForegroundTask {
 
   // ============== Debug helpers ==============
 
-  /// Returns the OS thread id for whichever thread services the plugin's
-  /// method channel in the current isolate.
+  /// Returns the OS thread id of the Dart isolate that invoked this call.
   ///
-  /// When called from the UI isolate this reflects the main platform
-  /// thread; when called from inside a `TaskHandler` it reflects the
-  /// background engine's thread.
+  /// The probe runs in-process via `package:universal_ffi/ffi.dart`, so when
+  /// called from the UI
+  /// isolate it reports the UI isolate's OS thread, and when called from
+  /// inside a `TaskHandler` it reports the task isolate's OS thread.
   ///
   /// Use this to diagnose which [TaskExecutionMode] is actually in effect:
   ///
@@ -366,10 +366,12 @@ class FlutterForegroundTask {
   /// final uiTid = await FlutterForegroundTask.debugThreadId();
   /// // Inside TaskHandler.onStart:
   /// final taskTid = await FlutterForegroundTask.debugThreadId();
-  /// // uiTid == taskTid  → merged (same OS thread)
-  /// // uiTid != taskTid  → dedicated thread
+  /// // uiTid == taskTid  -> merged (same OS thread)
+  /// // uiTid != taskTid  -> dedicated OS thread
   /// ```
   ///
-  /// Returns `null` when the platform does not implement it.
+  /// On Android this returns `gettid()`, on iOS / macOS the `mach_port_t`
+  /// from `pthread_mach_thread_np(pthread_self())`, and `null` on platforms
+  /// where the probe is not implemented (Linux/Windows desktop, web).
   static Future<int?> debugThreadId() => _platform.debugThreadId();
 }

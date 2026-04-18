@@ -3,7 +3,6 @@ package com.pravera.flutter_foreground_task
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import android.os.Process
 
 import com.pravera.flutter_foreground_task.errors.ActivityNotAttachedException
 import com.pravera.flutter_foreground_task.models.NotificationPermission
@@ -174,11 +173,6 @@ class MethodCallHandlerImpl(private val context: Context, private val provider: 
                         PluginUtils.openAlarmsAndRemindersSettings(it, requestCode)
                     }
                 }
-
-                // Returns the OS tid of whichever thread is currently executing
-                // this method channel call. Used by `FlutterForegroundTask.debugThreadId()`
-                // to verify which `TaskExecutionMode` is actually in effect.
-                "debugThreadId" -> result.success(Process.myTid())
 
                 else -> result.notImplemented()
             }

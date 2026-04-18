@@ -17,6 +17,7 @@ import 'models/notification_options.dart';
 import 'models/notification_permission.dart';
 import 'models/service_options.dart';
 import 'task_handler.dart';
+import 'utils/thread_id_probe.dart';
 
 /// An implementation of [FlutterForegroundTaskPlatform] that uses method channels.
 class MethodChannelFlutterForegroundTask extends FlutterForegroundTaskPlatform {
@@ -319,19 +320,15 @@ class MethodChannelFlutterForegroundTask extends FlutterForegroundTaskPlatform {
 
   @override
   Future<int?> debugThreadId() async {
-    // Prefer the background channel when it is wired, so calls made from
-    // inside a TaskHandler return the tid of the task isolate's OS thread.
-    // Fall back to the main method channel for callers on the UI isolate.
-    try {
-      final int? bg = await mBGChannel.invokeMethod<int>('debugThreadId');
-      if (bg != null) return bg;
-    } catch (_) {
-      // Background channel not set up (e.g. called from UI isolate).
-    }
-    try {
-      return await mMDChannel.invokeMethod<int>('debugThreadId');
-    } catch (_) {
-      return null;
-    }
+    // Runs inside the calling Dart isolate via `package:universal_ffi/ffi.dart`,
+    // so it reports the OS thread currently owning that isolate regardless of
+    // whether the task engine's UI thread is merged with the platform thread.
+    //
+    // The previous implementation round-tripped through a `MethodChannel`,
+    // which always runs its handler on the target engine's platform task
+    // runner -- the main thread on Android and iOS -- and therefore could not
+    // distinguish `mergedEngine` from `dedicatedEngine`. See Bug #1 in
+    // `documentation/merged_platform_ui_thread_mitigation.md`.
+    return nativeThreadId();
   }
 }

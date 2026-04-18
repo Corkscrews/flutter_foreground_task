@@ -112,8 +112,6 @@ class ForegroundTask {
     switch call.method {
       case "start":
         start()
-      case "debugThreadId":
-        result(Int(pthread_mach_thread_np(pthread_self())))
       default:
         result(FlutterMethodNotImplemented)
     }

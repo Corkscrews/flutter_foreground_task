@@ -29,7 +29,101 @@ This document describes the migration path this plugin should take so that:
 
 ---
 
-## 2. Background: what exactly changed in Flutter
+## 2. Known bugs in the current implementation
+
+The items in this section are concrete regressions or defects in the code as
+it currently ships on this branch. They are listed in the order they need to
+be fixed; items stay here until they are landed and verified.
+
+### Bug #1 — `debugThreadId()` measures the wrong thread
+
+- **Status**: fix landed on this branch. The helper is now backed by a Dart
+  FFI probe (`lib/utils/thread_id_probe.dart`). Keep this entry until the
+  integration coverage described in Phase 1 below ships.
+- **Severity**: High. This is the helper the documentation tells users to
+  call to decide whether `dedicatedEngine` actually separated the task
+  isolate from the UI isolate. If it answers wrong, every derived conclusion
+  (user guidance, CI signal, fallback logic) is wrong too.
+
+#### Symptom
+
+```dart
+final uiTid = await FlutterForegroundTask.debugThreadId();
+
+class MyTaskHandler extends TaskHandler {
+  @override
+  Future<void> onStart(DateTime timestamp, TaskStarter starter) async {
+    final taskTid = await FlutterForegroundTask.debugThreadId();
+    // Observed: uiTid == taskTid on *every* TaskExecutionMode.
+    // Expected: distinct ids when dedicatedEngine is actually honored.
+  }
+}
+```
+
+Even with `DisableMergedPlatformUIThread=true` /
+`FLTEnableMergedPlatformUIThread=false` set, or with the merged-thread
+regression reverted locally, the two TIDs would come back equal because the
+helper never looked at the Dart isolate's OS thread in the first place.
+
+#### Root cause
+
+The original implementation returned `Process.myTid()` (Android) /
+`pthread_mach_thread_np(pthread_self())` (iOS) from inside a default
+`MethodChannel` handler:
+
+- `android/src/main/kotlin/com/pravera/flutter_foreground_task/MethodCallHandlerImpl.kt`
+- `android/src/main/kotlin/com/pravera/flutter_foreground_task/service/ForegroundTask.kt`
+- `ios/.../SwiftFlutterForegroundTaskPlugin.swift`
+- `ios/.../service/ForegroundTask.swift`
+
+Flutter's platform-channel threading rules say that handler invocations are
+dispatched on the platform task runner of the target engine **unless** the
+channel is created with a `BinaryMessenger.TaskQueue`. None of these
+channels were. Per the Flutter engine architecture docs, on Android and iOS
+*every* `FlutterEngine` in a process shares the **same** platform task
+runner (and therefore the same OS thread) for channel delivery. So the
+handlers always executed on the main thread and the probe always returned
+the main thread's TID — whether the Dart isolate that invoked the method
+was merged onto the platform thread or not.
+
+The Dart-side glue in `lib/flutter_foreground_task_method_channel.dart`
+additionally "preferred the background channel when wired and fell back to
+the main channel". Both channels hit the same platform thread, so this
+preference ordering only hid the bug behind plausible-looking log output
+instead of fixing it.
+
+#### Fix plan
+
+1. Move the probe from native into the Dart VM so it executes on whichever
+   isolate actually called it.
+2. Use `package:universal_ffi/ffi.dart` to read the current OS thread id
+   directly:
+   - Android: `gettid` from `libc.so`.
+   - iOS / macOS: `pthread_mach_thread_np(pthread_self())` from the main
+     process image.
+   - Other platforms: return `null`. The helper is a debug utility; a
+     clearly-missing value is strictly better than a silently-wrong value.
+3. Delete the stale `debugThreadId` handlers on both Android channels and
+   the iOS plugin channel. Every code path that used to reach them is now
+   served by the FFI probe.
+4. Keep the public API surface identical
+   (`FlutterForegroundTask.debugThreadId()` returning `Future<int?>`) so
+   existing user code keeps compiling.
+5. Update `documentation/threading_model.md` so the runtime-verification
+   section describes the shipping behavior instead of an aspirational one.
+
+#### Verification
+
+Unit tests cover the Dart-side plumbing by exercising
+`MethodChannelFlutterForegroundTask.debugThreadId()` on the host platform
+and asserting it returns a positive integer on Android / iOS / macOS and
+`null` elsewhere. Integration coverage that compares the UI isolate's TID
+with `TaskHandler.onStart`'s TID on a device is still owned by
+Phase 1 of the roadmap below.
+
+---
+
+## 3. Background: what exactly changed in Flutter
 
 Historically each `FlutterEngine` came with its own OS thread for the UI (Dart) isolate — separate from the platform (main) thread. A foreground service created with this plugin would:
 
@@ -57,7 +151,7 @@ Starting Flutter 3.29 and defaulting in 3.32:
     ```
 - Those flags **stopped being honored in Flutter 3.38.x** (see `#169339` Feb 24 2026 comment). Flutter 3.35.7 is the last stable version that both supports Xcode 26 and still accepts these flags.
 
-### 2.1 Why this directly breaks `flutter_foreground_task`
+### 3.1 Why this directly breaks `flutter_foreground_task`
 
 The plugin's whole selling point is "run Dart code in the background without blocking the UI". Post-merge, the background engine's isolate shares a thread with the main engine's isolate. From the OS perspective the foreground service still keeps the process alive and prevents Android from killing it, but inside the process the TaskHandler runs on the same thread as the UI.
 
@@ -70,9 +164,9 @@ Consequences visible to users:
 
 ---
 
-## 3. Current implementation (what we need to change)
+## 4. Current implementation (what we need to change)
 
-### 3.1 Android — `ForegroundTask.kt`
+### 4.1 Android — `ForegroundTask.kt`
 
 ```50:72:android/src/main/kotlin/com/pravera/flutter_foreground_task/service/ForegroundTask.kt
 // create flutter engine
@@ -102,7 +196,7 @@ This is a direct `FlutterEngine(context)` — which means it is subject to threa
 - Use a `FlutterEngineGroup` (which would, in the post-merge world, enable "spawn" semantics that share the isolate group).
 - Fall back to a pure Dart `Isolate` when the merged-thread penalty would be unacceptable.
 
-### 3.2 iOS — `ForegroundTask.swift`
+### 4.2 iOS — `ForegroundTask.swift`
 
 ```63:79:ios/flutter_foreground_task/Sources/flutter_foreground_task/service/ForegroundTask.swift
 // create flutter engine & execute callback
@@ -119,7 +213,7 @@ if isRunningEngine {
 
 Same story on iOS. One more wrinkle: iOS does not have a real foreground-service concept, so we cannot piggy-back on a separate OS process to get a separate thread.
 
-### 3.3 Dart-side API (`TaskHandler`)
+### 4.3 Dart-side API (`TaskHandler`)
 
 ```4:33:lib/task_handler.dart
 abstract class TaskHandler {
@@ -137,7 +231,7 @@ Any migration must preserve this contract. Users should not have to rewrite `Tas
 
 ---
 
-## 4. Constraints & non-goals
+## 5. Constraints & non-goals
 
 Constraints (hard):
 
@@ -155,7 +249,7 @@ Non-goals:
 
 ---
 
-## 5. Threading models to support
+## 6. Threading models to support
 
 We will offer **three execution modes** (internally; exposed as one `enum` on the Dart side) and let the user pick per-service:
 
@@ -165,7 +259,7 @@ We will offer **three execution modes** (internally; exposed as one `enum` on th
 | `mergedEngine` *(default on 3.29+)* | Secondary `FlutterEngine` multiplexed on main thread | Works on every Flutter version, plugin API unchanged, method-channel callbacks work | Heavy work blocks the UI. Requires user discipline (offload via FFI/JNI/`compute`). | Nothing (default) |
 | `backgroundIsolate` *(new)* | Pure Dart `Isolate` spawned from the main engine's isolate, with `BackgroundIsolateBinaryMessenger.ensureInitialized(rootIsolateToken)` | Truly separate OS thread (thread-pool), dies only with the process, safe against merge regression | No `setMessageHandler` support — plugins that send callbacks over channels won't deliver them here. No `dart:ui`. | Plugins used in the task must be FFI/JNI-based or receive-only from Dart side |
 
-### 5.1 Why not just "pick one"?
+### 6.1 Why not just "pick one"?
 
 The discussion on `#169339` and `#176053` makes it clear that:
 
@@ -175,9 +269,9 @@ The discussion on `#169339` and `#176053` makes it clear that:
 
 ---
 
-## 6. Proposed design
+## 7. Proposed design
 
-### 6.1 New Dart API
+### 7.1 New Dart API
 
 Add a new enum and an option on `ForegroundTaskOptions`:
 
@@ -223,9 +317,9 @@ Default is `mergedEngine` because:
 - It preserves 100% of the plugin API (method-channel callbacks, platform channels, `dart:ui` if anyone uses it).
 - Users who explicitly want the old "dedicated thread" behavior or the new "pure isolate" behavior opt in.
 
-### 6.2 Native plumbing
+### 7.2 Native plumbing
 
-#### 6.2.1 Android
+#### 7.2.1 Android
 
 Introduce an `executionMode` field inside `ForegroundTaskOptions` (the Kotlin model) and branch in `ForegroundTask.kt`:
 
@@ -261,11 +355,11 @@ interface FlutterForegroundTaskLifecycleListener {
 }
 ```
 
-#### 6.2.2 iOS
+#### 7.2.2 iOS
 
 iOS cannot rely on a separate process. `backgroundIsolate` mode works the same way: spawn a Dart isolate from the main engine; the native plugin holds whatever iOS needs (`BGContinuedProcessingTask`, UNUserNotificationCenter, audio category, etc.).
 
-### 6.3 Dart-side dispatcher
+### 7.3 Dart-side dispatcher
 
 Today the plugin publishes a single top-level entrypoint via `PluginUtils.getFlutterCallbackHandle` for a user-supplied `Function callback` and executes it in the background engine. Under `backgroundIsolate` mode, the same callback runs as the entrypoint of a plain `Isolate.spawn`.
 
@@ -299,17 +393,35 @@ Implementation notes:
 - Expose `RootIsolateToken.instance` once at plugin init time and pass it via `SendPort`. The isolate calls `BackgroundIsolateBinaryMessenger.ensureInitialized(token)` before invoking any `MethodChannel`.
 - The repeat-event timer moves entirely into Dart (a simple `Timer.periodic`), so there is no native ↔ Dart hop per tick. This is actually a small win: it removes one of the current sources of main-thread traffic.
 
-### 6.4 Feature detection and fallback
+### 7.4 Feature detection and fallback
 
-`dedicatedEngine` is only meaningful when the Flutter runtime still honors the merge opt-out flag. Detection:
+`dedicatedEngine` is only meaningful when the Flutter runtime still honors the
+merge opt-out flag. Detection must happen in two phases:
 
-- **Android**: read the `DisableMergedPlatformUIThread` meta-data ourselves and surface a warning at startup if it is missing but the user asked for `dedicatedEngine`.
-- **iOS**: read `FLTEnableMergedPlatformUIThread` from `Info.plist`. Same warning.
-- **Both**: if we are on Flutter 3.38+ (detected via a Dart version check or via an engine capability probe), log once that the flag is ineffective and fall back to `mergedEngine`.
+1. **Configuration-time check**:
+   - **Android**: read the `DisableMergedPlatformUIThread` meta-data ourselves and surface a warning at startup if it is missing but the user asked for `dedicatedEngine`.
+   - **iOS**: read `FLTEnableMergedPlatformUIThread` from `Info.plist`. Same warning.
+2. **Runtime verification when the flag is present**:
+   - Do **not** use a `MethodChannel` handler that returns
+     `Process.myTid()` / `pthread_mach_thread_np(pthread_self())`. By default,
+     Flutter executes platform-channel handlers on the platform main thread
+     unless the channel is explicitly attached to a Task Queue, so that only
+     measures the native handler thread, not the Dart isolate we care about.
+   - Instead, use the shipping isolate-side FFI probe
+     (`lib/utils/thread_id_probe.dart`, exposed publicly via
+     `FlutterForegroundTask.debugThreadId()`) and execute it from both the UI
+     isolate and the task isolate:
+     - Android: `gettid` from `libc.so`.
+     - iOS / macOS: `pthread_mach_thread_np(pthread_self())` from the main
+       process image.
+   - When `executionMode = dedicatedEngine` and the manifest/plist flag is
+     present, collect both values after `TaskHandler.onStart`.
+   - If they still match, log once that the runtime ignored the opt-out flag
+     and treat the effective mode as `mergedEngine`.
 
 No crashes. Worst case, we silently do what we'd do today and tell the user about it in logs + README.
 
-### 6.5 Documentation deliverables
+### 7.5 Documentation deliverables
 
 As part of this work we ship:
 
@@ -320,7 +432,7 @@ As part of this work we ship:
 
 ---
 
-## 7. Step-by-step implementation plan
+## 8. Step-by-step implementation plan
 
 ### Phase 0 — Groundwork (no behavior change)
 
@@ -329,13 +441,26 @@ As part of this work we ship:
 3. Add `assert`s / warnings so that unknown enum values in native fall back to `mergedEngine` and log.
 4. Ship this as a minor version bump. No functional change for existing users.
 
-### Phase 1 — `dedicatedEngine` detection & warning
+### Phase 1 — `dedicatedEngine` detection, warning, and verification
 
 1. Android: in `FlutterForegroundTaskPlugin.onAttachedToEngine`, read the `DisableMergedPlatformUIThread` meta-data. Persist the result in `PluginUtils`.
 2. iOS: on first plugin call, read `FLTEnableMergedPlatformUIThread` from `Info.plist`. Persist similarly.
-3. When `startService` is called with `executionMode = dedicatedEngine`, check the persisted value:
-   - If effective → behave exactly as today.
-   - If not → log a clear message ("The DisableMergedPlatformUIThread flag is not honored in Flutter 3.38+. Falling back to mergedEngine. Consider TaskExecutionMode.backgroundIsolate for plugins that can use FFI/JNI."), continue with `mergedEngine`.
+3. ✅ **Shipped** — `lib/utils/thread_id_probe.dart` exposes a `nativeThreadId()`
+   helper backed by `package:universal_ffi/ffi.dart` (`gettid` on Android,
+   `pthread_mach_thread_np(pthread_self())` on iOS/macOS). Reuse it from
+   `MethodChannelFlutterForegroundTask.debugThreadId` and from the
+   `TaskExecutionMode` runtime-verification logic. Do **not** implement this
+   via `MethodChannel`; that only reports the native handler thread unless the
+   channel uses a Task Queue.
+4. When `startService` is called with `executionMode = dedicatedEngine`:
+   - If the flag is missing → log a clear message and continue with
+     `mergedEngine`.
+   - If the flag is present → capture a UI-isolate TID before service start and
+     a task-isolate TID from `TaskHandler.onStart`.
+   - If the values differ → keep `dedicatedEngine`.
+   - If the values match → log a clear message ("The merged-thread opt-out flag
+     is present but the runtime still scheduled both isolates on the same OS
+     thread. Falling back to mergedEngine."), continue with `mergedEngine`.
 
 ### Phase 2 — `backgroundIsolate` mode
 
@@ -357,7 +482,13 @@ As part of this work we ship:
 1. Stub points ready to accept:
    - `Isolate.spawn(..., dedicatedThread: true)` once that lands in Dart SDK. Behind a version check, we can make `backgroundIsolate` mode pin to a dedicated thread automatically.
    - A `FlutterEngineGroup.Options.runOnDedicatedThread` or equivalent, if the proposal in [`flutter/flutter#176053`](https://github.com/flutter/flutter/issues/176053) lands. Add a fourth enum value (`TaskExecutionMode.dedicatedEngineOnNewThread`) with a feature-detect at runtime.
-2. Expose a public test hook (`FlutterForegroundTask.debugThreadId()`) that returns the OS TID via FFI (`syscall(SYS_gettid)` on Android, `pthread_mach_thread_np(pthread_self())` on iOS). This gives users and CI a way to verify which mode is actually in effect.
+2. ✅ **Shipped** — `FlutterForegroundTask.debugThreadId()` is backed by a
+   Dart-side FFI probe (`gettid` from `libc.so` on Android,
+   `pthread_mach_thread_np(pthread_self())` on iOS/macOS) defined in
+   `lib/utils/thread_id_probe.dart`. The previous `MethodChannel`-based
+   handlers have been removed because they only measured the handler thread
+   (always the platform main thread unless the channel uses a Task Queue).
+   This gives users and CI a way to verify which mode is actually in effect.
 
 ### Phase 4 — Migration aids
 
@@ -366,11 +497,11 @@ As part of this work we ship:
 
 ---
 
-## 8. Testing plan
+## 9. Testing plan
 
 - **Unit tests (Dart)**: mock the platform interface and assert that `executionMode` round-trips through `ForegroundTaskOptions` preferences.
 - **Integration tests**:
-  - Spin a service in each mode, measure `debugThreadId` from inside `TaskHandler.onStart` and compare to the UI isolate's TID. Expected:
+  - Spin a service in each mode, measure the FFI-backed `debugThreadId` from inside `TaskHandler.onStart` and compare to the UI isolate's TID. Expected:
     - `dedicatedEngine` (flag honored) → distinct TID.
     - `mergedEngine` → same TID as UI.
     - `backgroundIsolate` → distinct TID (most of the time; thread-pool).
@@ -384,20 +515,21 @@ As part of this work we ship:
 
 ---
 
-## 9. Risks & mitigations
+## 10. Risks & mitigations
 
 | Risk | Mitigation |
 |------|------------|
 | `BackgroundIsolateBinaryMessenger` doesn't deliver `setMessageHandler` callbacks ([flutter/flutter#119207](https://github.com/flutter/flutter/issues/119207)). | Document explicitly; point users at FFI/JNI alternatives or tell them to use `mergedEngine`. Do not silently break. |
 | Users expect `TaskHandler` to survive the UI being killed by the OS. In `backgroundIsolate` mode the isolate dies when the root isolate dies. | The Android foreground service still keeps the process alive — the root isolate lives as long as the service does. On iOS, parity with today (iOS already cannot guarantee background survival). Call this out in the docs. |
 | Third-party plugins register in the old engine-based flow (`setPluginRegistrantCallback`). | For `backgroundIsolate` mode we do not call `registerPlugins` (there is no secondary engine). Plugins that work via the root isolate's messenger are still available. Plugins that require a second engine must stick to `mergedEngine`/`dedicatedEngine`. |
+| A `debugThreadId()` helper implemented through `MethodChannel` measures the wrong thread. | ✅ Resolved — the probe now runs via `package:universal_ffi/ffi.dart` inside the calling isolate (`lib/utils/thread_id_probe.dart`), so it reports the actual OS thread id of that isolate. Never infer isolate affinity from the host platform-channel handler thread. See Bug #1 in §2. |
 | Detection of `DisableMergedPlatformUIThread` effectiveness is heuristic. | Run an explicit FFI TID probe when `executionMode = dedicatedEngine` is first entered. If the TID matches the main thread, log the warning and flip to `mergedEngine`. |
 | Upstream lands a new API (e.g. `dedicatedThread: true`) that supersedes part of this plan. | Phase 3 leaves the `TaskExecutionMode` enum extensible. The default stays `mergedEngine`, so introducing new values is non-breaking. |
 | Users on Flutter 3.22–3.28 still get the old behavior "for free" and don't need to do anything. | Make sure `executionMode = dedicatedEngine` continues to *just work* on pre-3.29 Flutter without any warnings. |
 
 ---
 
-## 10. Roll-out & communication
+## 11. Roll-out & communication
 
 1. **Version bump**: ship the `executionMode` option as a **minor** release (default behavior unchanged). Changelog entry must explicitly describe:
    - The underlying Flutter change.
@@ -412,7 +544,7 @@ As part of this work we ship:
 
 ---
 
-## 11. Open questions for the maintainers
+## 12. Open questions for the maintainers
 
 1. Should the default be `mergedEngine` (safe, same as Flutter's own default) or `backgroundIsolate` (better UX, but breaks method-channel-callback plugins)? **Proposed: `mergedEngine`.**
 2. Do we want to deprecate `dedicatedEngine` immediately, or keep it as a documented-but-warned mode until Flutter 3.37 is out of support? **Proposed: keep it, with loud warnings, until Flutter 3.41 is minimum.**
@@ -421,7 +553,7 @@ As part of this work we ship:
 
 ---
 
-## 12. References
+## 13. References
 
 - Flutter 3.29 release notes / thread-merge announcement.
 - [flutter/flutter#150525 — Merge the platform and UI threads](https://github.com/flutter/flutter/issues/150525)

@@ -1,7 +1,6 @@
 package com.pravera.flutter_foreground_task.service
 
 import android.content.Context
-import android.os.Process
 import android.util.Log
 import com.pravera.flutter_foreground_task.FlutterForegroundTaskLifecycleListener
 import com.pravera.flutter_foreground_task.FlutterForegroundTaskStarter
@@ -94,7 +93,6 @@ class ForegroundTask(
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "start" -> start()
-            "debugThreadId" -> result.success(Process.myTid())
             else -> result.notImplemented()
         }
     }

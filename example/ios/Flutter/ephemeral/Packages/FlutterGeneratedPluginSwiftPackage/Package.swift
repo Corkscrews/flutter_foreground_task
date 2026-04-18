@@ -15,12 +15,14 @@ let package = Package(
         .library(name: "FlutterGeneratedPluginSwiftPackage", type: .static, targets: ["FlutterGeneratedPluginSwiftPackage"])
     ],
     dependencies: [
+        .package(name: "flutter_foreground_task", path: "../.packages/flutter_foreground_task"),
         .package(name: "shared_preferences_foundation", path: "../.packages/shared_preferences_foundation")
     ],
     targets: [
         .target(
             name: "FlutterGeneratedPluginSwiftPackage",
             dependencies: [
+                .product(name: "flutter-foreground-task", package: "flutter_foreground_task"),
                 .product(name: "shared-preferences-foundation", package: "shared_preferences_foundation")
             ]
         )

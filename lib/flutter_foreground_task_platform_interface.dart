@@ -172,18 +172,22 @@ abstract class FlutterForegroundTaskPlatform extends PlatformInterface {
 
   // ======= Debug helpers =======
 
-  /// Returns a platform-specific identifier for the OS thread currently
-  /// executing the method-channel handler.
+  /// Returns the OS thread id of the Dart isolate that invoked this call.
   ///
-  /// On Android this is `Process.myTid()`; on iOS it is
-  /// `pthread_mach_thread_np(pthread_self())`. Returns `null` on platforms
-  /// where it is not implemented.
+  /// Implemented via `package:universal_ffi/ffi.dart` so the probe runs inside
+  /// the calling isolate (no platform-channel round-trip):
+  ///
+  ///  * Android: `gettid()` from `libc.so`.
+  ///  * iOS / macOS: `pthread_mach_thread_np(pthread_self())`.
+  ///  * Other platforms: `null`.
   ///
   /// Use this from the UI isolate and from inside `TaskHandler.onStart` to
-  /// verify which `TaskExecutionMode` is actually in effect: matching TIDs
-  /// means both run on the same OS thread (merged), different TIDs means
-  /// they are on separate threads. See
-  /// `documentation/threading_model.md` for examples.
+  /// verify which [TaskExecutionMode] is actually in effect: matching values
+  /// means both isolates run on the same OS thread (merged), different
+  /// values means they are on separate threads. See
+  /// `documentation/threading_model.md` for examples and
+  /// `documentation/merged_platform_ui_thread_mitigation.md` (Bug #1) for
+  /// why a `MethodChannel`-based probe would give the wrong answer here.
   Future<int?> debugThreadId() {
     throw UnimplementedError('debugThreadId() has not been implemented.');
   }

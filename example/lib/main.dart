@@ -1,8 +1,10 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
+import 'package:platform/platform.dart';
+
+const LocalPlatform localPlatform = LocalPlatform();
 
 void main() {
   // Initialize port for communication between TaskHandler and UI.
@@ -116,7 +118,7 @@ class _ExamplePageState extends State<ExamplePage> {
       await FlutterForegroundTask.requestNotificationPermission();
     }
 
-    if (Platform.isAndroid) {
+    if (localPlatform.isAndroid) {
       // Android 12+, there are restrictions on starting a foreground service.
       //
       // To restart the service on device reboot or unexpected problem, you need to allow below permission.
