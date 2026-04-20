@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task_method_channel.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task_platform_interface.dart';
-import 'package:flutter_foreground_task/task_handler.dart';
 import 'package:flutter_foreground_task/utils/background_isolate_bootstrap.dart';
 import 'package:flutter_test/flutter_test.dart';
 
