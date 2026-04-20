@@ -33,20 +33,38 @@ enum TaskExecutionMode {
   /// **Safe default** across every Flutter version.
   mergedEngine,
 
-  /// A pure Dart `Isolate` is spawned from the main engine's UI isolate.
+  /// The foreground service creates a secondary `FlutterEngine` as today
+  /// (so plugins stay registered and the process is kept alive by the
+  /// service notification), and inside that engine's Dart bootstrap an
+  /// `Isolate.spawn` creates the real task isolate that hosts
+  /// `TaskHandler`. This runs on Dart's VM thread pool and is therefore on
+  /// a different OS thread than the UI isolate, regardless of whether
+  /// Flutter merged the platform/UI threads.
   ///
-  /// Plugins that only invoke methods from Dart still work via
-  /// `BackgroundIsolateBinaryMessenger`, but plugins that deliver events via
-  /// `MethodChannel.setMessageHandler` do **not** — use [mergedEngine] or
-  /// [dedicatedEngine] if your task relies on callback-driven plugins.
+  /// `MethodChannel.invokeMethod` works normally via
+  /// `BackgroundIsolateBinaryMessenger.ensureInitialized(rootIsolateToken)`
+  /// using the secondary engine's token. Incoming callbacks normally
+  /// delivered through `MethodChannel.setMessageHandler` are relayed into
+  /// the task isolate through a `NativeCallable.listener`-based FFI
+  /// trampoline shipped by this plugin; plugin authors (or app authors)
+  /// wire their native side into the relay to have their events reach the
+  /// task isolate.
   ///
-  /// > **Note (v9.3.0):** end-to-end support is implemented in a follow-up
-  /// > release. Selecting this mode today logs a one-shot warning and falls
-  /// > back to [mergedEngine]. The enum value is reserved so apps can be
-  /// > prepared for the migration.
+  /// Plugins that have not adopted the relay will not deliver incoming
+  /// callbacks in this mode — stay on [mergedEngine] or [dedicatedEngine]
+  /// if your task depends on channel-callback plugins that you can't
+  /// extend. `dart:ui` is not available in this mode.
+  ///
+  /// > **Note (v9.3.0):** end-to-end support (the nested isolate
+  /// > dispatcher and the `NativeCallable.listener` relay) ships in a
+  /// > follow-up release. Selecting this mode today logs a one-shot
+  /// > warning and falls back to [mergedEngine]. The enum value is
+  /// > reserved so apps can be prepared for the migration.
   ///
   /// See [the threading model doc](https://github.com/Dev-hwang/flutter_foreground_task/blob/master/documentation/threading_model.md)
-  /// for guidance.
+  /// and
+  /// [merged_platform_ui_thread_mitigation.md §2.5](https://github.com/Dev-hwang/flutter_foreground_task/blob/master/documentation/merged_platform_ui_thread_mitigation.md#25-design-revisions-adopted-from-issue-352-maintainer-feedback)
+  /// for the underlying design.
   backgroundIsolate;
 
   /// Stable string identifier shipped over the method channel to native.

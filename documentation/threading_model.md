@@ -42,7 +42,7 @@ TaskHandler you need to do one of:
 | ---- | -------------------- | ---------------- |
 | `mergedEngine` *(default)* | Spawns a secondary `FlutterEngine` for the TaskHandler. Flutter multiplexes it on the platform/UI thread. | None — same OS thread as UI. |
 | `dedicatedEngine` | Same as above, but relies on the platform opt-out flag so the secondary engine runs on its own OS thread. | Yes on engines that still honor the flag (Flutter ≤ 3.37). Falls back to `mergedEngine` when the flag is missing. |
-| `backgroundIsolate` | Reserved for a future pure-`Isolate.spawn` implementation. Currently falls back to `mergedEngine` with a log warning. | Planned. Not yet available. |
+| `backgroundIsolate` | Reserved. Once shipped, the service spawns the secondary `FlutterEngine` as today (plugins stay registered, process stays alive), and inside that engine a nested `Isolate.spawn` hosts the `TaskHandler`. Incoming plugin callbacks are relayed via `NativeCallable.listener`. Currently falls back to `mergedEngine` with a log warning. | Planned. Not yet available. See `merged_platform_ui_thread_mitigation.md` §2.5 for the adopted design and §8 Phase 2 for the implementation roadmap. |
 
 The enum values are stable strings (`"mergedEngine"`, `"dedicatedEngine"`,
 `"backgroundIsolate"`) and get persisted with the rest of the service options,
@@ -202,8 +202,19 @@ isolate you manage yourself. The TaskHandler itself can then stay lightweight
 ([flutter/flutter#119207](https://github.com/flutter/flutter/issues/119207),
 [#130570](https://github.com/flutter/flutter/issues/130570)). That breaks
 plugins that deliver events via platform channels (BLE, sensors, location,
-etc.). The enum value is reserved so that once a viable path exists the
-plugin can switch over without breaking user code.
+etc.).
+
+The design adopted for this plugin (see
+[`merged_platform_ui_thread_mitigation.md` §2.5](./merged_platform_ui_thread_mitigation.md#25-design-revisions-adopted-from-issue-352-maintainer-feedback))
+is to keep the secondary `FlutterEngine` created by the foreground service
+and, from its Dart bootstrap, `Isolate.spawn` a nested task isolate that
+hosts `TaskHandler`. Plugin `invokeMethod` calls continue to work through
+`BackgroundIsolateBinaryMessenger.ensureInitialized` using the **secondary**
+engine's `RootIsolateToken`, and inbound callbacks are delivered via a
+[`NativeCallable.listener`](https://api.dart.dev/dart-ffi/NativeCallable/NativeCallable.listener.html)
+FFI trampoline that the plugin ships alongside the mode. The enum value is
+reserved today so apps can opt in once the dispatcher + relay land in a
+follow-up release.
 
 **Q: My logs show `TaskExecutionMode.dedicatedEngine` falling back even though
 I set the meta-data / plist entry.**

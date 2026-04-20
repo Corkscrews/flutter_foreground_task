@@ -123,6 +123,121 @@ Phase 1 of the roadmap below.
 
 ---
 
+## 2.5 Design revisions adopted from issue #352 maintainer feedback
+
+After an initial draft of this plan was posted on
+[Dev-hwang/flutter_foreground_task#352](https://github.com/Dev-hwang/flutter_foreground_task/issues/352),
+@srmncnk (the issue opener) gave concrete feedback that changed the intended
+shape of `TaskExecutionMode.backgroundIsolate`. The points below are captured
+verbatim in intent and marked with their current status. Each point that
+changed the design has a link to the section it now governs so future readers
+can follow the chain.
+
+### 2.5.1 Keep the secondary `FlutterEngine` and spawn a pure Dart `Isolate` *from* it
+
+> "You can still spawn a new flutter engine and immediately spawn a pure dart
+> isolate. That will guarantee continuous execution. It will guarantee a
+> different thread than the one from UI."
+> — @srmncnk, [2026-04-19](https://github.com/Dev-hwang/flutter_foreground_task/issues/352#issuecomment-3007198987)
+
+**Status**: ✅ **Adopted.** Replaces the previous design in §7.2.1 that dropped
+the secondary engine entirely. The revised topology is: the foreground service
+continues to instantiate a secondary `FlutterEngine` (so plugins stay
+registered and the process stays alive via the service notification), and the
+`TaskHandler` body runs inside a pure Dart `Isolate` spawned from that
+engine's isolate. See updated §7.2.1 (Android), §7.2.2 (iOS) and §7.3
+(dispatcher).
+
+**Why this is strictly better than "spawn from the app's UI isolate"**:
+
+- Survives OS teardown of the UI engine — the task isolate's parent is the
+  service's engine, which is kept alive by the foreground notification, not
+  by the UI.
+- Keeps `registerPlugins(engine)` working on the service side, so incoming
+  plugin callbacks (§2.5.3) have a live messenger to dispatch against.
+- Plays nicely with `BackgroundIsolateBinaryMessenger.ensureInitialized(token)`
+  using the secondary engine's `RootIsolateToken` instead of the app's.
+
+### 2.5.2 `FlutterEngineGroup` does not help here
+
+> "IMO separate FlutterEngineGroup does not help."
+> — @srmncnk, [2026-04-19](https://github.com/Dev-hwang/flutter_foreground_task/issues/352#issuecomment-3007198987)
+
+**Status**: ✅ **Confirmed as non-goal.** Already aligned with the plan — no
+section referenced `FlutterEngineGroup` as a solution, and Phase 3 only
+mentions it as a possible future *option* if upstream ships dedicated-thread
+semantics on engine groups. No change required; this entry exists so the
+rationale is not lost the next time somebody proposes it.
+
+### 2.5.3 Thread pinning is not guaranteed until Dart SDK lands it
+
+> "It will not be always the same thread (still waiting for the [dart] team
+> pr to land)."
+> — @srmncnk, [2026-04-19](https://github.com/Dev-hwang/flutter_foreground_task/issues/352#issuecomment-3007198987)
+
+**Status**: ✅ **Acknowledged in design.** The Dart isolate spawned from the
+secondary engine will run on Dart's VM thread pool, which today can migrate
+between OS threads across GC / suspend points. This is acceptable because:
+
+- The *UI thread is still distinct* from whichever pool thread is carrying the
+  task isolate at any moment — that solves the regression §1 describes.
+- When [dart-lang/sdk#46943](https://github.com/dart-lang/sdk/issues/46943)
+  ships `Isolate.spawn(..., dedicatedThread: true)` (or the equivalent), we
+  flip a single flag in the dispatcher. No API change is required.
+
+The public documentation (§7.5, `documentation/threading_model.md`) already
+calls this out as "separate thread, not a pinned thread"; keep that framing
+when writing user-facing copy.
+
+### 2.5.4 `MethodChannel.setMessageHandler` callbacks can be delivered via FFI
+
+> "Callbacks won't work but can be achieved via hacking the ffi api."
+> "Did you use NativeCallable?
+> https://api.dart.dev/dart-ffi/NativeCallable/NativeCallable.listener.html"
+> — @srmncnk,
+> [2026-04-19](https://github.com/Dev-hwang/flutter_foreground_task/issues/352#issuecomment-3007198987),
+> [2026-04-20](https://github.com/Dev-hwang/flutter_foreground_task/issues/352#issuecomment-3017642842)
+
+**Status**: ✅ **Adopted as the callback-delivery mechanism.** This removes the
+"non-starter" caveat in §5 and the corresponding risk row in §10. Concretely:
+
+- [`NativeCallable.listener`](https://api.dart.dev/dart-ffi/NativeCallable/NativeCallable.listener.html)
+  creates a native function pointer that posts to the port of the isolate
+  that created it. Any native thread can invoke it; the Dart-side listener
+  runs on the *creating* isolate.
+- The task isolate creates one `NativeCallable.listener` per callback-bearing
+  plugin method, hands the pointer to native through an FFI trampoline
+  (Kotlin/Swift side), and lets native invoke it whenever the underlying
+  plugin would have invoked `channel.invokeMethod` against a
+  `BackgroundIsolateBinaryMessenger`.
+- Inbound events therefore flow: `native plugin → FFI trampoline →
+  NativeCallable.listener → task isolate port → user code`, which is
+  equivalent in latency to a method-channel callback but does not depend on
+  `setMessageHandler` on `BackgroundIsolateBinaryMessenger` working.
+
+The implementation shape is described in the revised §7.3 and prototyped in
+§8 Phase 2. It is deliberately opt-in per plugin: we ship a **generic
+`NativeCallable.listener` relay** so that plugin authors (or app authors) can
+bridge their own channel-callback plugins without reinventing the FFI glue.
+This supersedes the §5 hard constraint "method-channel callbacks must keep
+working" — the constraint is now "*invokeMethod* must keep working, and
+incoming callbacks must be reachable via a documented FFI path".
+
+See the updated §12 open question about whether to ship this relay as part of
+the plugin or as a sibling package.
+
+### 2.5.5 Prior art: the author's FFI callback prototype
+
+> "I implemented a solution that hacks the ffi for the callbacks, it's in the
+> list of issues reported."
+> — @ppamorim, [2026-04-19](https://github.com/Dev-hwang/flutter_foreground_task/issues/352#issuecomment-3014013113)
+
+**Status**: 🔗 **Tracked.** The prototype informs the Phase 2 design in §8.
+When the Phase 2 code lands, cross-link the PR from this section so future
+readers can see the reference implementation.
+
+---
+
 ## 3. Background: what exactly changed in Flutter
 
 Historically each `FlutterEngine` came with its own OS thread for the UI (Dart) isolate — separate from the platform (main) thread. A foreground service created with this plugin would:
@@ -239,7 +354,7 @@ Constraints (hard):
 - **Must not break the existing `TaskHandler` API.** Users rely on `onStart`/`onRepeatEvent`/etc.
 - **Must not rely on unreleased APIs** as the only path. Anything we depend on must exist today.
 - **Must not require every user to rewrite their app.** A small, clearly-documented migration is acceptable; a forced architectural rewrite is not.
-- **Method-channel callbacks must keep working.** A large fraction of our users drive a plugin that uses `MethodChannel.setMessageHandler` (BLE, location, sensors). Moving to `BackgroundIsolateBinaryMessenger` without replacing callback delivery is a non-starter ([flutter/flutter#119207](https://github.com/flutter/flutter/issues/119207)).
+- **`invokeMethod` must keep working, and incoming callbacks must be reachable via a documented FFI path.** A large fraction of our users drive a plugin that uses `MethodChannel.setMessageHandler` (BLE, location, sensors). `BackgroundIsolateBinaryMessenger` cannot deliver those callbacks directly ([flutter/flutter#119207](https://github.com/flutter/flutter/issues/119207)), so for `backgroundIsolate` mode the plugin exposes a `NativeCallable.listener`-based relay (§2.5.4, §7.3). Plugins that already expose an FFI surface get callbacks "for free"; plugins that don't can either stay on `mergedEngine`/`dedicatedEngine` or adopt the relay.
 
 Non-goals:
 
@@ -257,13 +372,17 @@ We will offer **three execution modes** (internally; exposed as one `enum` on th
 |------|----------------------|------|------|----------|
 | `dedicatedEngine` *(current behavior, pre-3.38 only)* | Secondary `FlutterEngine` with global merge flag disabled | Full plugin support, method-channel callbacks work, same API as today | Global flag, deprecated/removed in 3.38+, forces main app onto separated threads too | Android manifest + iOS Info.plist flags still honored |
 | `mergedEngine` *(default on 3.29+)* | Secondary `FlutterEngine` multiplexed on main thread | Works on every Flutter version, plugin API unchanged, method-channel callbacks work | Heavy work blocks the UI. Requires user discipline (offload via FFI/JNI/`compute`). | Nothing (default) |
-| `backgroundIsolate` *(new)* | Pure Dart `Isolate` spawned from the main engine's isolate, with `BackgroundIsolateBinaryMessenger.ensureInitialized(rootIsolateToken)` | Truly separate OS thread (thread-pool), dies only with the process, safe against merge regression | No `setMessageHandler` support — plugins that send callbacks over channels won't deliver them here. No `dart:ui`. | Plugins used in the task must be FFI/JNI-based or receive-only from Dart side |
+| `backgroundIsolate` *(new)* | Secondary `FlutterEngine` spawned by the service (keeps process + plugins alive), and inside that engine a pure Dart `Isolate` spawned via `Isolate.spawn` with the engine's `RootIsolateToken`. `MethodChannel.invokeMethod` works through `BackgroundIsolateBinaryMessenger`; incoming `setMessageHandler`-style callbacks are relayed through a `NativeCallable.listener` FFI trampoline (§2.5.4, §7.3). | Separate OS thread from the UI (Dart VM thread pool — not pinned until [dart-lang/sdk#46943](https://github.com/dart-lang/sdk/issues/46943) ships, see §2.5.3), survives UI engine teardown, safe against merge regression | No `dart:ui`. Plugins that rely on `setMessageHandler` require the FFI relay on their native side (or must stay on `mergedEngine`). | `RootIsolateToken` support in user-facing plugins (Flutter 3.7+) |
 
 ### 6.1 Why not just "pick one"?
 
 The discussion on `#169339` and `#176053` makes it clear that:
 
-- Dropping the extra engine entirely (only `backgroundIsolate`) regresses plugin-callback users. Maintainers of `location`, `background_locator_2`, BLE plugins, etc. all rely on method channels.
+- Dropping the extra engine entirely regresses plugin-callback users and loses the
+  process-keepalive property of the service-owned engine. Maintainers of
+  `location`, `background_locator_2`, BLE plugins, etc. all rely on method
+  channels. This is why the revised `backgroundIsolate` mode (§2.5.1) keeps the
+  secondary engine and nests an isolate inside it rather than replacing it.
 - Keeping the extra engine only (only `mergedEngine`) regresses CPU-bound users who need a separate thread.
 - There is no way to satisfy both with a single fixed choice, so we must surface the choice.
 
@@ -286,10 +405,16 @@ Add a new enum and an option on `ForegroundTaskOptions`:
 /// - [mergedEngine]: A secondary `FlutterEngine` is created but is
 ///   multiplexed onto the main platform thread. Plugin API remains
 ///   fully available, including method-channel callbacks.
-/// - [backgroundIsolate]: A pure Dart `Isolate` is spawned from the
-///   main engine's UI isolate. Plugins that only invoke methods from
-///   Dart still work via `BackgroundIsolateBinaryMessenger`, but
-///   plugins that deliver events via `setMessageHandler` do not.
+/// - [backgroundIsolate]: The foreground service instantiates a
+///   secondary `FlutterEngine` as today (keeping the process alive
+///   and plugins registered), and inside that engine's Dart isolate
+///   we `Isolate.spawn` a pure Dart isolate that owns the
+///   `TaskHandler`. `MethodChannel.invokeMethod` works through
+///   `BackgroundIsolateBinaryMessenger` initialised with the
+///   secondary engine's `RootIsolateToken`. Incoming plugin callbacks
+///   are relayed via `NativeCallable.listener` (see the threading
+///   model doc) instead of `setMessageHandler` — plugins that don't
+///   adopt the relay won't deliver callbacks into this mode.
 enum TaskExecutionMode {
   dedicatedEngine,
   mergedEngine,
@@ -327,17 +452,34 @@ Introduce an `executionMode` field inside `ForegroundTaskOptions` (the Kotlin mo
 when (executionMode) {
     ExecutionMode.DEDICATED_ENGINE,
     ExecutionMode.MERGED_ENGINE -> startWithFlutterEngine(context, /* ... */)
-    ExecutionMode.BACKGROUND_ISOLATE -> startWithBackgroundIsolate(context, /* ... */)
+    ExecutionMode.BACKGROUND_ISOLATE -> startEngineAndSpawnNestedIsolate(context, /* ... */)
 }
 ```
 
-For the `backgroundIsolate` path we do **not** spawn a `FlutterEngine` at all on the service side. Instead:
+For the `backgroundIsolate` path (revised per §2.5.1) we **still** spawn a
+secondary `FlutterEngine` — but the engine's Dart entrypoint does almost
+nothing beyond calling `Isolate.spawn` to create the real task isolate and
+handing over a `SendPort`/`RootIsolateToken` pair. Specifically:
 
-1. The main engine (the app's UI engine) is responsible for spawning the isolate using `Isolate.spawn` with a `RootIsolateToken`.
-2. The `FlutterForegroundService` Android component keeps doing what it does today — holds a foreground notification so the process stays alive and calls the lifecycle callbacks.
-3. The service ↔ isolate communication flips direction: instead of the service pushing into a Dart engine, it publishes service lifecycle events through a `SendPort` / `ReceivePort` set up when the service starts. We already have a `sendDataToTask` / `sendDataToMain` pipeline in Dart that can be reused.
+1. `ForegroundTask.kt` instantiates `FlutterEngine(context)` and runs the
+   plugin's registrant callback. This step is identical to the other two
+   modes, so the plugin's existing plugin-registration and keep-alive
+   guarantees are preserved.
+2. The Dart entrypoint on the secondary engine is a thin bootstrap: it
+   captures `RootIsolateToken.instance`, opens a `ReceivePort`, spawns the
+   task isolate with `Isolate.spawn(entry, (token, sendPort, taskCallback))`,
+   and forwards `onStart/onRepeatEvent/onDestroy` calls it receives from
+   native onto the task isolate via `SendPort`.
+3. The task isolate calls
+   `BackgroundIsolateBinaryMessenger.ensureInitialized(token)` so that any
+   `MethodChannel.invokeMethod` inside `TaskHandler` reaches the secondary
+   engine's messenger. Incoming plugin callbacks are delivered via the
+   `NativeCallable.listener` relay (§7.3).
+4. The `FlutterForegroundService` Android component keeps doing what it does
+   today — holds a foreground notification so the process stays alive and
+   calls the lifecycle callbacks.
 
-The lifecycle listener interface (`FlutterForegroundTaskLifecycleListener`) already abstracts "an engine was created / destroyed". We add a parallel set of hooks:
+The lifecycle listener interface (`FlutterForegroundTaskLifecycleListener`) already abstracts "an engine was created / destroyed". We add a parallel set of hooks so services can observe the nested isolate without peeking inside the dispatcher:
 
 ```kotlin
 interface FlutterForegroundTaskLifecycleListener {
@@ -348,8 +490,9 @@ interface FlutterForegroundTaskLifecycleListener {
     fun onTaskRepeatEvent() {}
     fun onTaskDestroy() {}
 
-    // new (backgroundIsolate mode) — engine hooks are simply never
-    // called; the Dart side pairs with the service through a SendPort
+    // new (backgroundIsolate mode) — fire after the secondary engine's
+    // bootstrap has spawned the task isolate and, respectively, before it
+    // is torn down.
     fun onBackgroundIsolateStart() {}
     fun onBackgroundIsolateStop() {}
 }
@@ -357,41 +500,80 @@ interface FlutterForegroundTaskLifecycleListener {
 
 #### 7.2.2 iOS
 
-iOS cannot rely on a separate process. `backgroundIsolate` mode works the same way: spawn a Dart isolate from the main engine; the native plugin holds whatever iOS needs (`BGContinuedProcessingTask`, UNUserNotificationCenter, audio category, etc.).
+iOS follows the same shape. `ForegroundTask.swift` continues to instantiate
+`FlutterEngine(name:project:allowHeadlessExecution:)` and register plugins;
+the engine's Dart entrypoint bootstraps the nested isolate exactly as on
+Android. Because the engine (and therefore the nested isolate) is owned by
+the plugin's native side, iOS-only lifecycle hooks such as
+`BGContinuedProcessingTask`, `UNUserNotificationCenter`, or audio-category
+wiring stay in the plugin as today — the task isolate only has to care about
+Dart.
 
 ### 7.3 Dart-side dispatcher
 
-Today the plugin publishes a single top-level entrypoint via `PluginUtils.getFlutterCallbackHandle` for a user-supplied `Function callback` and executes it in the background engine. Under `backgroundIsolate` mode, the same callback runs as the entrypoint of a plain `Isolate.spawn`.
+Today the plugin publishes a single top-level entrypoint via `PluginUtils.getFlutterCallbackHandle` for a user-supplied `Function callback` and executes it in the background engine. Under `backgroundIsolate` mode, the user's callback still runs against the secondary engine, but via a nested `Isolate.spawn` whose entrypoint becomes the real host of `TaskHandler`.
 
-Proposed Dart flow for `backgroundIsolate` mode:
+Revised Dart flow for `backgroundIsolate` mode (per §2.5.1):
 
 ```
-┌────────────────┐         spawn (RootIsolateToken)
-│  UI isolate    │────────────────────────────────────────┐
-│                │                                        │
-│  startService  │                                        ▼
-│                │                                ┌──────────────────┐
-└────┬───────────┘                                │ Task isolate     │
-     │        ReceivePort                         │  - RootToken     │
-     │◄───────────────────────── dataToMain ──────│  - TaskHandler   │
-     │                                            │  - BinaryMsgrs   │
-     │        sendDataToTask                      │  - FFI-friendly  │
-     │───────────────────── SendPort ────────────►│                  │
-     │                                            └──────────────────┘
-     │
-     ▼
-┌────────────────┐   method channel (no change)   ┌──────────────────┐
-│  UI isolate    │──────────────────────────────►│  Android service │
-│                │                                │  (notification,  │
-└────────────────┘                                │   wakelock, OS)  │
-                                                  └──────────────────┘
+┌───────────────────────┐
+│  Secondary engine's   │
+│  Dart bootstrap       │   Isolate.spawn(entry, (token, sendPort, cb))
+│  (spawned by native)  │────────────────────────────────────────────┐
+│                       │                                            │
+│  - RootIsolateToken   │                                            ▼
+│  - ReceivePort        │                                    ┌──────────────────┐
+│  - forwards           │                                    │ Task isolate     │
+│    onStart/...        │                                    │  - RootToken     │
+│                       │                                    │  - TaskHandler   │
+└─────────┬─────────────┘                                    │  - BackgroundIso.│
+          │   SendPort (lifecycle events)                    │    BinaryMsgr    │
+          └─────────────────────────────────────────────────►│  - Ncb.listener  │
+                                                             └─────────▲────────┘
+                                                                       │ FFI
+                                                                       │ (NativeCallable.listener)
+                                                             ┌─────────┴────────┐
+┌────────────────┐   method channel (no change)              │   Native plugin  │
+│  UI isolate    │────────────────────────────────────────►  │   side (Kotlin/  │
+│                │                                           │   Swift) inside  │
+└────────────────┘                                           │   the secondary  │
+                                                             │   engine         │
+┌────────────────┐   method channel (existing)               └──────────────────┘
+│  UI isolate    │───────────────────────────────────────►   ┌──────────────────┐
+│                │                                           │  Android service │
+└────────────────┘                                           │  (notification,  │
+                                                             │   wakelock, OS)  │
+                                                             └──────────────────┘
 ```
 
 Implementation notes:
 
-- Re-use `FlutterForegroundTask.initCommunicationPort` + `sendDataToMain`/`sendDataToTask` infrastructure. Under `backgroundIsolate` mode, lifecycle events (`onStart`, `onRepeatEvent`, `onDestroy`) are just ports-based messages instead of method-channel calls.
-- Expose `RootIsolateToken.instance` once at plugin init time and pass it via `SendPort`. The isolate calls `BackgroundIsolateBinaryMessenger.ensureInitialized(token)` before invoking any `MethodChannel`.
-- The repeat-event timer moves entirely into Dart (a simple `Timer.periodic`), so there is no native ↔ Dart hop per tick. This is actually a small win: it removes one of the current sources of main-thread traffic.
+- Re-use `FlutterForegroundTask.initCommunicationPort` + `sendDataToMain`/`sendDataToTask` infrastructure. Under `backgroundIsolate` mode, lifecycle events (`onStart`, `onRepeatEvent`, `onDestroy`) are forwarded from the secondary engine's bootstrap isolate into the nested task isolate over a `SendPort`; they still originate from the native side's existing method-channel calls, so there is no new platform surface.
+- The bootstrap isolate captures `RootIsolateToken.instance` from the secondary engine and forwards it to the nested isolate. The nested isolate calls `BackgroundIsolateBinaryMessenger.ensureInitialized(token)` before invoking any `MethodChannel`. Because the token belongs to the *secondary* engine, `invokeMethod` delivery hits the plugin code registered on that engine — not the UI engine.
+- **Callback relay via `NativeCallable.listener`** (§2.5.4). The dispatcher exposes a small helper:
+
+  ```dart
+  class ForegroundTaskCallbackRelay {
+    /// Returns a raw native function pointer that the plugin's native side
+    /// can invoke from any thread. The pointer posts the payload to this
+    /// isolate's port, where [onEvent] runs synchronously with respect to
+    /// the task isolate.
+    ///
+    /// Safe to call from the task isolate's entrypoint. Dispose by calling
+    /// [close] before the isolate exits, to release the `NativeCallable`.
+    Pointer<NativeFunction<CallbackSig>> register(
+      void Function(Pointer<Uint8> bytes, int length) onEvent,
+    );
+    void close();
+  }
+  ```
+
+  Plugin authors (or app authors for closed-source plugins) wire their
+  native side to accept that pointer through a new FFI boundary function
+  such as `ffSetEventCallback(Pointer fn)` and invoke it on whatever thread
+  the plugin currently produces events on. The plugin ships one
+  representative example in `example/` to keep the API honest.
+- The repeat-event timer moves entirely into Dart (a simple `Timer.periodic`) inside the task isolate, so there is no native ↔ Dart hop per tick. This is actually a small win: it removes one of the current sources of main-thread traffic.
 
 ### 7.4 Feature detection and fallback
 
@@ -465,16 +647,21 @@ As part of this work we ship:
 ### Phase 2 — `backgroundIsolate` mode
 
 1. Dart side:
-   - Add `_BackgroundIsolateDispatcher` that spawns the task isolate, wires up `ReceivePort` bridges, calls `BackgroundIsolateBinaryMessenger.ensureInitialized(token)`, and invokes `TaskHandler.onStart/onRepeatEvent/onDestroy`.
-   - `FlutterForegroundTaskController.startService` detects the mode and picks dispatcher (engine-based vs isolate-based).
+   - Add `_BackgroundIsolateBootstrap` that runs as the secondary engine's Dart entrypoint. It captures `RootIsolateToken.instance`, calls `Isolate.spawn` to create the task isolate, sets up the `SendPort`/`ReceivePort` bridge, and forwards method-channel lifecycle calls (`onStart`, `onRepeatEvent`, `onDestroy`, `onReceiveData`, notification callbacks) to the task isolate.
+   - Inside the task isolate, add `_BackgroundIsolateDispatcher` that calls `BackgroundIsolateBinaryMessenger.ensureInitialized(token)`, instantiates the user's `TaskHandler`, and drives `onStart`/`onRepeatEvent`/`onDestroy`. The repeat-event timer lives here.
+   - Add `ForegroundTaskCallbackRelay` (§7.3) wrapping `NativeCallable.listener` — lifecycle is tied to the task isolate.
+   - `FlutterForegroundTaskController.startService` detects the mode and picks dispatcher: engine-only (`mergedEngine`/`dedicatedEngine`) vs engine + nested isolate (`backgroundIsolate`).
 2. Android side:
-   - `ForegroundService.onStartCommand` still runs as today (notification, wakelock) but does **not** instantiate `ForegroundTask`/`FlutterEngine` in `backgroundIsolate` mode.
-   - Broadcast receivers (`onNotificationPressed`, `onNotificationButtonPressed`) forward actions to the main isolate via an AIDL-less `LocalBroadcast` → main engine → Dart port.
+   - `ForegroundService.onStartCommand` keeps running as today (notification, wakelock). In `backgroundIsolate` mode it **still instantiates** `ForegroundTask`/`FlutterEngine`; the difference is the Dart entrypoint it runs is the isolate bootstrap rather than the user's callback directly. This preserves `registerPlugins(engine)`, keeps plugins' `MethodCallHandler`s on the secondary engine reachable, and keeps process lifetime tied to the service.
+   - Broadcast receivers (`onNotificationPressed`, `onNotificationButtonPressed`) invoke the usual method-channel calls; the bootstrap isolate relays them to the task isolate over its `SendPort`.
 3. iOS side:
-   - `BackgroundService.startService` skips the `FlutterEngine` creation in `backgroundIsolate` mode. Notification/`BGContinuedProcessingTask` still live in the native plugin.
-4. Provide a `README` section: "Which mode should I pick?" flowchart:
-   - Does your task use plugins with `setMessageHandler` callbacks? → `mergedEngine` (or `dedicatedEngine` on Flutter ≤ 3.37).
-   - Is your task CPU-bound and uses only FFI / pure Dart / plugins you call into? → `backgroundIsolate`.
+   - `BackgroundService.startService` instantiates the `FlutterEngine` as today in all modes. In `backgroundIsolate` mode, the engine runs the isolate-bootstrap entrypoint; notification / `BGContinuedProcessingTask` wiring stays in the native plugin.
+4. Callback-relay docs:
+   - Add `documentation/native_callback_relay.md` (new) that shows the minimal Kotlin/Swift side of a plugin integrating the FFI callback trampoline.
+   - Wire one sensor-ish example in `example/` to exercise the relay end-to-end.
+5. Provide a `README` section: "Which mode should I pick?" flowchart:
+   - Does your task use plugins with `setMessageHandler` callbacks **and** those plugins don't expose (and you don't want to add) an FFI callback trampoline? → `mergedEngine` (or `dedicatedEngine` on Flutter ≤ 3.37).
+   - Is your task CPU-bound and uses only FFI / pure Dart / plugins you call into (or plugins that adopt the relay)? → `backgroundIsolate`.
    - Are you on Flutter ≤ 3.37 and the escape-hatch flag is set? → `dedicatedEngine` (old behavior).
 
 ### Phase 3 — Forward-looking hooks
@@ -519,9 +706,9 @@ As part of this work we ship:
 
 | Risk | Mitigation |
 |------|------------|
-| `BackgroundIsolateBinaryMessenger` doesn't deliver `setMessageHandler` callbacks ([flutter/flutter#119207](https://github.com/flutter/flutter/issues/119207)). | Document explicitly; point users at FFI/JNI alternatives or tell them to use `mergedEngine`. Do not silently break. |
-| Users expect `TaskHandler` to survive the UI being killed by the OS. In `backgroundIsolate` mode the isolate dies when the root isolate dies. | The Android foreground service still keeps the process alive — the root isolate lives as long as the service does. On iOS, parity with today (iOS already cannot guarantee background survival). Call this out in the docs. |
-| Third-party plugins register in the old engine-based flow (`setPluginRegistrantCallback`). | For `backgroundIsolate` mode we do not call `registerPlugins` (there is no secondary engine). Plugins that work via the root isolate's messenger are still available. Plugins that require a second engine must stick to `mergedEngine`/`dedicatedEngine`. |
+| `BackgroundIsolateBinaryMessenger` doesn't deliver `setMessageHandler` callbacks ([flutter/flutter#119207](https://github.com/flutter/flutter/issues/119207)). | ✅ Resolved in design — the `backgroundIsolate` mode ships a `NativeCallable.listener` relay (§2.5.4, §7.3) so plugins that adopt it can still deliver inbound events into the task isolate. Plugins that don't adopt it stay on `mergedEngine`/`dedicatedEngine`, which we document rather than silently breaking. |
+| Users expect `TaskHandler` to survive the UI being killed by the OS. | ✅ Resolved in design — because `backgroundIsolate` (per §2.5.1) nests the task isolate inside the **service-owned** secondary engine, the task isolate's lifetime is tied to the foreground service (notification-backed on Android), not to the UI engine. On iOS parity with today applies: the OS can still reclaim the app, but while the process is alive the isolate runs regardless of the UI engine's state. |
+| Third-party plugins register in the old engine-based flow (`setPluginRegistrantCallback`). | ✅ Resolved in design — because `backgroundIsolate` keeps the secondary engine (§2.5.1), `registerPlugins(engine)` still runs and plugins stay registered. The task isolate reaches them via `BackgroundIsolateBinaryMessenger.ensureInitialized(rootIsolateToken)` using the **secondary** engine's token. |
 | A `debugThreadId()` helper implemented through `MethodChannel` measures the wrong thread. | ✅ Resolved — the probe now runs via `package:universal_ffi/ffi.dart` inside the calling isolate (`lib/utils/thread_id_probe.dart`), so it reports the actual OS thread id of that isolate. Never infer isolate affinity from the host platform-channel handler thread. See Bug #1 in §2. |
 | Detection of `DisableMergedPlatformUIThread` effectiveness is heuristic. | Run an explicit FFI TID probe when `executionMode = dedicatedEngine` is first entered. If the TID matches the main thread, log the warning and flip to `mergedEngine`. |
 | Upstream lands a new API (e.g. `dedicatedThread: true`) that supersedes part of this plan. | Phase 3 leaves the `TaskExecutionMode` enum extensible. The default stays `mergedEngine`, so introducing new values is non-breaking. |
@@ -546,10 +733,12 @@ As part of this work we ship:
 
 ## 12. Open questions for the maintainers
 
-1. Should the default be `mergedEngine` (safe, same as Flutter's own default) or `backgroundIsolate` (better UX, but breaks method-channel-callback plugins)? **Proposed: `mergedEngine`.**
+1. Should the default be `mergedEngine` (safe, same as Flutter's own default) or `backgroundIsolate` (better UX for CPU-bound tasks, needs opt-in for callback-driven plugins)? **Proposed: `mergedEngine`.**
 2. Do we want to deprecate `dedicatedEngine` immediately, or keep it as a documented-but-warned mode until Flutter 3.37 is out of support? **Proposed: keep it, with loud warnings, until Flutter 3.41 is minimum.**
 3. Do we publish a separate companion package (e.g. `flutter_foreground_task_isolate`) for the `backgroundIsolate` mode, or keep it in the main package behind the enum? **Proposed: main package, behind the enum. Single import surface is worth the slight binary size.**
-4. How do we want to evolve `TaskHandler`? Do we introduce a mode-aware interface (e.g. split lifecycle hooks by "engine mode" vs "isolate mode"), or keep a single interface and document which hooks are no-ops in which mode? **Proposed: single interface; `onNotificationButtonPressed` etc. stay wired via root-isolate → port in `backgroundIsolate` mode.**
+4. How do we want to evolve `TaskHandler`? Do we introduce a mode-aware interface (e.g. split lifecycle hooks by "engine mode" vs "isolate mode"), or keep a single interface and document which hooks are no-ops in which mode? **Proposed: single interface; `onNotificationButtonPressed` etc. stay wired via bootstrap-isolate → port in `backgroundIsolate` mode.**
+5. **(New, from §2.5.4)** Do we ship the `NativeCallable.listener` relay (`ForegroundTaskCallbackRelay` + a minimal Kotlin/Swift sample) inside this package, or as a sibling package (`flutter_foreground_task_callback_relay`) so plugin authors can depend on it without pulling the foreground-service surface? **Proposed: keep it inside this package for v9.4, re-evaluate once a second consumer appears. A sibling package pre-emptively is over-engineering given current adoption signals on issue #352.**
+6. **(New)** Should the relay be Dart-typed (e.g. `ForegroundTaskCallbackRelay<T>` with a codec) or raw-bytes (`Pointer<Uint8>` + length, like §7.3 suggests)? **Proposed: raw bytes for v1 (escape hatch), optional typed wrapper on top. Plugin authors already know their wire format; forcing a codec choice makes integration harder.**
 
 ---
 
