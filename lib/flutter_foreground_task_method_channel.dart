@@ -17,6 +17,7 @@ import 'models/notification_options.dart';
 import 'models/notification_permission.dart';
 import 'models/service_options.dart';
 import 'task_handler.dart';
+import 'utils/background_isolate_bootstrap.dart';
 import 'utils/thread_id_probe.dart';
 
 /// An implementation of [FlutterForegroundTaskPlatform] that uses method channels.
@@ -121,6 +122,29 @@ class MethodChannelFlutterForegroundTask extends FlutterForegroundTaskPlatform {
     // Binding the framework to the flutter engine.
     WidgetsFlutterBinding.ensureInitialized();
     DartPluginRegistrant.ensureInitialized();
+
+    // In backgroundIsolate mode the user's callback runs inside a nested
+    // Dart isolate spawned by `foregroundTaskBackgroundIsolateBootstrap`.
+    // That isolate does not own the secondary engine's background
+    // method channel, so installing a handler via
+    // `mBGChannel.setMethodCallHandler` would be a no-op: the
+    // MethodChannel's messenger is bound to the bootstrap isolate, not
+    // this one. Instead, the dispatcher translates SendPort messages
+    // into TaskHandler method calls; we attach the handler to it.
+    if (isInBackgroundTaskIsolate) {
+      final BackgroundTaskDispatcher? dispatcher =
+          activeBackgroundTaskDispatcher;
+      if (dispatcher == null) {
+        throw StateError(
+          'setTaskHandler was called inside a background task isolate but '
+          'no dispatcher is registered. This indicates the isolate was '
+          'started outside of foregroundTaskBackgroundIsolateBootstrap, '
+          'which is a plugin bug.',
+        );
+      }
+      dispatcher.attachTaskHandler(handler);
+      return;
+    }
 
     // Set the method call handler for the background channel.
     mBGChannel.setMethodCallHandler((call) async {
