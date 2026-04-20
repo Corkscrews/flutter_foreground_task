@@ -107,8 +107,8 @@ class _DispatcherReady {
 /// Arguments for `Isolate.spawn(_taskIsolateEntry, ...)`. Must be
 /// sendable: token is a [RootIsolateToken], the handle is an `int`,
 /// the SendPort is sendable by Dart.
-class _TaskIsolateSpawnArgs {
-  _TaskIsolateSpawnArgs({
+class TaskIsolateSpawnArgs {
+  TaskIsolateSpawnArgs({
     required this.rootIsolateToken,
     required this.userCallbackHandle,
     required this.bootstrapSendPort,
@@ -216,7 +216,7 @@ Future<BackgroundIsolateBootstrapTestHandle> debugRunBootstrap({
   required MethodChannel channel,
   required RootIsolateToken rootIsolateToken,
   required int userCallbackHandle,
-  required Future<void> Function(_TaskIsolateSpawnArgs args)
+  required Future<void> Function(TaskIsolateSpawnArgs args)
       spawnTaskIsolate,
 }) async {
   final _BackgroundIsolateBootstrap bootstrap =
@@ -257,7 +257,7 @@ class _BackgroundIsolateBootstrap {
     MethodChannel? channel,
     RootIsolateToken? rootIsolateTokenOverride,
     int? userCallbackHandleOverride,
-    Future<void> Function(_TaskIsolateSpawnArgs args)?
+    Future<void> Function(TaskIsolateSpawnArgs args)?
         spawnTaskIsolateOverride,
   })  : _channel = channel ??
             const MethodChannel('flutter_foreground_task/background'),
@@ -268,7 +268,7 @@ class _BackgroundIsolateBootstrap {
   final MethodChannel _channel;
   final RootIsolateToken? _rootIsolateTokenOverride;
   final int? _userCallbackHandleOverride;
-  final Future<void> Function(_TaskIsolateSpawnArgs args)?
+  final Future<void> Function(TaskIsolateSpawnArgs args)?
       _spawnTaskIsolateOverride;
 
   final Completer<void> _dispatcherReady = Completer<void>();
@@ -298,18 +298,18 @@ class _BackgroundIsolateBootstrap {
     _fromDispatcher = ReceivePort();
     _fromDispatcher!.listen(_handleDispatcherMessage);
 
-    final _TaskIsolateSpawnArgs spawnArgs = _TaskIsolateSpawnArgs(
+    final TaskIsolateSpawnArgs spawnArgs = TaskIsolateSpawnArgs(
       rootIsolateToken: token,
       userCallbackHandle: userHandle,
       bootstrapSendPort: _fromDispatcher!.sendPort,
     );
 
-    final Future<void> Function(_TaskIsolateSpawnArgs args)? override =
+    final Future<void> Function(TaskIsolateSpawnArgs args)? override =
         _spawnTaskIsolateOverride;
     if (override != null) {
       await override(spawnArgs);
     } else {
-      await Isolate.spawn<_TaskIsolateSpawnArgs>(
+      await Isolate.spawn<TaskIsolateSpawnArgs>(
         _taskIsolateEntry,
         spawnArgs,
         debugName: 'flutter_foreground_task::backgroundIsolate',
@@ -495,7 +495,7 @@ class _DispatchError {
 /// [foregroundTaskBackgroundIsolateBootstrap] on the secondary
 /// engine's root isolate.
 @pragma('vm:entry-point')
-Future<void> _taskIsolateEntry(_TaskIsolateSpawnArgs args) async {
+Future<void> _taskIsolateEntry(TaskIsolateSpawnArgs args) async {
   BackgroundIsolateBinaryMessenger.ensureInitialized(args.rootIsolateToken);
 
   _isInBackgroundTaskIsolate = true;
