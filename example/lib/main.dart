@@ -6,6 +6,20 @@ import 'package:platform/platform.dart';
 
 const LocalPlatform localPlatform = LocalPlatform();
 
+enum ServiceStatus {
+  checking('Checking service...'),
+  scheduled('Scheduled and ready'),
+  starting('Starting service...'),
+  running('Service is running'),
+  stopping('Stopping service...'),
+  stopped('Service stopped'),
+  failed('Service request failed');
+
+  const ServiceStatus(this.message);
+
+  final String message;
+}
+
 void main() {
   // Initialize port for communication between TaskHandler and UI.
   FlutterForegroundTask.initCommunicationPort();
@@ -106,7 +120,21 @@ class ExamplePage extends StatefulWidget {
 }
 
 class _ExamplePageState extends State<ExamplePage> {
-  final ValueNotifier<Object?> _taskDataListenable = ValueNotifier(null);
+  final ValueNotifier<int> _countListenable = ValueNotifier(0);
+
+  ServiceStatus _serviceStatus = ServiceStatus.checking;
+  bool _serviceActionInProgress = false;
+  bool _serviceRunning = false;
+
+  bool get _serviceReadyToStart =>
+      _serviceStatus == ServiceStatus.scheduled ||
+      _serviceStatus == ServiceStatus.stopped ||
+      _serviceStatus == ServiceStatus.failed;
+
+  bool get _canStartService =>
+      !_serviceActionInProgress && !_serviceRunning && _serviceReadyToStart;
+
+  bool get _canStopService => !_serviceActionInProgress && _serviceRunning;
 
   Future<void> _requestPermissions() async {
     // Android 13+, you need to allow notification permission to display foreground service notification.
@@ -140,7 +168,7 @@ class _ExamplePageState extends State<ExamplePage> {
     }
   }
 
-  void _initService() {
+  Future<void> _initService() async {
     FlutterForegroundTask.init(
       androidNotificationOptions: AndroidNotificationOptions(
         channelId: 'foreground_service',
@@ -161,13 +189,36 @@ class _ExamplePageState extends State<ExamplePage> {
         allowWifiLock: true,
       ),
     );
+
+    await _refreshServiceStatus();
   }
 
-  Future<ServiceRequestResult> _startService() async {
-    if (await FlutterForegroundTask.isRunningService) {
-      return FlutterForegroundTask.restartService();
-    } else {
-      return FlutterForegroundTask.startService(
+  Future<void> _refreshServiceStatus() async {
+    final bool isRunning = await FlutterForegroundTask.isRunningService;
+    if (!mounted) {
+      return;
+    }
+
+    setState(() {
+      _serviceRunning = isRunning;
+      _serviceStatus =
+          isRunning ? ServiceStatus.running : ServiceStatus.scheduled;
+    });
+  }
+
+  Future<ServiceRequestResult?> _startService() async {
+    if (!_canStartService) {
+      return null;
+    }
+
+    setState(() {
+      _serviceActionInProgress = true;
+      _serviceStatus = ServiceStatus.starting;
+    });
+
+    final ServiceRequestResult result;
+    if (!await FlutterForegroundTask.isRunningService) {
+      result = await FlutterForegroundTask.startService(
         // You can manually specify the foregroundServiceType for the service
         // to be started, as shown in the comment below.
         // serviceTypes: [
@@ -184,20 +235,74 @@ class _ExamplePageState extends State<ExamplePage> {
         notificationInitialRoute: '/second',
         callback: startCallback,
       );
+    } else {
+      result = const ServiceRequestSuccess();
     }
+
+    if (!mounted) {
+      return result;
+    }
+
+    final bool isRunning = await FlutterForegroundTask.isRunningService;
+    if (!mounted) {
+      return result;
+    }
+
+    setState(() {
+      _serviceActionInProgress = false;
+      _serviceRunning = isRunning;
+      _serviceStatus = result is ServiceRequestSuccess
+          ? ServiceStatus.running
+          : ServiceStatus.failed;
+    });
+
+    return result;
   }
 
-  Future<ServiceRequestResult> _stopService() {
-    return FlutterForegroundTask.stopService();
+  Future<ServiceRequestResult?> _stopService() async {
+    if (!_canStopService) {
+      return null;
+    }
+
+    setState(() {
+      _serviceActionInProgress = true;
+      _serviceStatus = ServiceStatus.stopping;
+    });
+
+    final ServiceRequestResult result =
+        await FlutterForegroundTask.stopService();
+
+    if (!mounted) {
+      return result;
+    }
+
+    final bool isRunning = await FlutterForegroundTask.isRunningService;
+    if (!mounted) {
+      return result;
+    }
+
+    setState(() {
+      _serviceActionInProgress = false;
+      _serviceRunning = isRunning;
+      _serviceStatus = result is ServiceRequestSuccess
+          ? ServiceStatus.stopped
+          : ServiceStatus.failed;
+    });
+
+    return result;
   }
 
   void _onReceiveTaskData(Object data) {
     print('onReceiveTaskData: $data');
-    _taskDataListenable.value = data;
+    if (data is int) {
+      _countListenable.value = data;
+    }
   }
 
   void _incrementCount() {
-    FlutterForegroundTask.sendDataToTask(MyTaskHandler.incrementCountCommand);
+    if (_serviceRunning) {
+      FlutterForegroundTask.sendDataToTask(MyTaskHandler.incrementCountCommand);
+    }
   }
 
   @override
@@ -217,7 +322,7 @@ class _ExamplePageState extends State<ExamplePage> {
   void dispose() {
     // Remove a callback to receive data sent from the TaskHandler.
     FlutterForegroundTask.removeTaskDataCallback(_onReceiveTaskData);
-    _taskDataListenable.dispose();
+    _countListenable.dispose();
     super.dispose();
   }
 
@@ -237,7 +342,8 @@ class _ExamplePageState extends State<ExamplePage> {
         body: SafeArea(
           child: Column(
             children: [
-              Expanded(child: _buildCommunicationDataText()),
+              _buildServiceDescription(),
+              Expanded(child: _buildServiceStatusCard()),
               _buildServiceControlButtons(),
             ],
           ),
@@ -246,20 +352,71 @@ class _ExamplePageState extends State<ExamplePage> {
     );
   }
 
+  Widget _buildServiceDescription() {
+    final ThemeData theme = Theme.of(context);
+
+    return Card(
+      margin: const EdgeInsets.fromLTRB(16.0, 16.0, 16.0, 0.0),
+      child: Padding(
+        padding: const EdgeInsets.all(16.0),
+        child: Text(
+          'This example starts a foreground service that keeps running in the '
+          'background, updates the notification, and sends a count back to the '
+          'app every 5 seconds. Use the buttons below to start or stop the '
+          'service, or increment the count manually while it is running.',
+          style: theme.textTheme.bodyMedium,
+        ),
+      ),
+    );
+  }
+
   Widget _buildCommunicationDataText() {
     return ValueListenableBuilder(
-      valueListenable: _taskDataListenable,
-      builder: (context, data, _) {
-        return Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: <Widget>[
-              const Text('You received data from TaskHandler:'),
-              Text('$data', style: Theme.of(context).textTheme.headlineMedium),
-            ],
-          ),
+      valueListenable: _countListenable,
+      builder: (context, count, _) {
+        return Column(
+          children: [
+            Text('Count', style: Theme.of(context).textTheme.titleMedium),
+            Text('$count', style: Theme.of(context).textTheme.displayMedium),
+          ],
         );
       },
+    );
+  }
+
+  Widget _buildServiceStatusCard() {
+    final ThemeData theme = Theme.of(context);
+    final Color statusColor = switch (_serviceStatus) {
+      ServiceStatus.running => Colors.green,
+      ServiceStatus.starting || ServiceStatus.stopping => Colors.orange,
+      ServiceStatus.failed => theme.colorScheme.error,
+      ServiceStatus.checking => theme.colorScheme.secondary,
+      ServiceStatus.scheduled ||
+      ServiceStatus.stopped =>
+        theme.colorScheme.primary,
+    };
+
+    return Center(
+      child: Card(
+        margin: const EdgeInsets.all(16.0),
+        child: Padding(
+          padding: const EdgeInsets.all(24.0),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.radio_button_checked, color: statusColor, size: 48),
+              const SizedBox(height: 16),
+              Text(
+                _serviceStatus.message,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.titleLarge,
+              ),
+              const SizedBox(height: 24),
+              _buildCommunicationDataText(),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -276,9 +433,18 @@ class _ExamplePageState extends State<ExamplePage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          buttonBuilder('start service', onPressed: _startService),
-          buttonBuilder('stop service', onPressed: _stopService),
-          buttonBuilder('increment count', onPressed: _incrementCount),
+          buttonBuilder(
+            _serviceRunning ? 'service running' : 'start service',
+            onPressed: _canStartService ? _startService : null,
+          ),
+          buttonBuilder(
+            'stop service',
+            onPressed: _canStopService ? _stopService : null,
+          ),
+          buttonBuilder(
+            'increment count',
+            onPressed: _serviceRunning ? _incrementCount : null,
+          ),
         ],
       ),
     );

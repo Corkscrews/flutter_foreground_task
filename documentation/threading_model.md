@@ -231,3 +231,37 @@ Confirm by calling `FlutterForegroundTask.debugThreadId()` from the UI
 isolate and again from inside `TaskHandler.onStart`; equal values mean the
 runtime merged the threads despite the flag, and the task is effectively
 running in `mergedEngine` mode.
+
+---
+
+## Review issues found on 2026-04-30
+
+These are the user-facing caveats that still need to be resolved or made
+explicit before this page can be treated as the final migration guide.
+
+1. **`backgroundIsolate` will not make existing callback-heavy plugins work by
+   itself.** The reserved mode depends on plugins adopting the
+   `NativeCallable.listener` relay, or on app authors adding an equivalent
+   native bridge. Plugins that only expose `EventChannel` /
+   `MethodChannel.setMessageHandler` callbacks will still need `mergedEngine`
+   (or `dedicatedEngine` on a Flutter release where the opt-out flag works).
+
+2. **The relay needs a native integration guide before users can rely on it.**
+   A Dart callback pointer can be represented as an integer, but Kotlin and
+   Swift plugin code still need a safe C/JNI/Swift-callable trampoline, buffer
+   lifetime rules, a way to stop events before `close()`, and guidance for
+   failures / backpressure. Without that, "callbacks are relayed via
+   `NativeCallable.listener`" reads more complete than the shipped surface is.
+
+3. **`dedicatedEngine` fallback is only automatic when the flag is missing.**
+   If the manifest / plist flag is present but the Flutter runtime ignores it,
+   users currently have to verify with `debugThreadId()` and interpret the
+   result themselves. The plugin does not yet feed that comparison back into an
+   effective-mode value or a one-shot runtime warning.
+
+4. **Thread isolation should be described as practical, not contractual, until
+   device tests prove it across supported Flutter versions.** A nested
+   `Isolate.spawn` is expected to run away from the merged UI/platform thread,
+   but Dart has not shipped thread pinning or a public guarantee that the
+   isolate stays on one dedicated OS thread. The guide should avoid promising
+   real-time behavior or stable thread identity for `backgroundIsolate`.

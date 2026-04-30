@@ -550,28 +550,82 @@ Implementation notes:
 
 - Re-use `FlutterForegroundTask.initCommunicationPort` + `sendDataToMain`/`sendDataToTask` infrastructure. Under `backgroundIsolate` mode, lifecycle events (`onStart`, `onRepeatEvent`, `onDestroy`) are forwarded from the secondary engine's bootstrap isolate into the nested task isolate over a `SendPort`; they still originate from the native side's existing method-channel calls, so there is no new platform surface.
 - The bootstrap isolate captures `RootIsolateToken.instance` from the secondary engine and forwards it to the nested isolate. The nested isolate calls `BackgroundIsolateBinaryMessenger.ensureInitialized(token)` before invoking any `MethodChannel`. Because the token belongs to the *secondary* engine, `invokeMethod` delivery hits the plugin code registered on that engine — not the UI engine.
-- **Callback relay via `NativeCallable.listener`** (§2.5.4). The dispatcher exposes a small helper:
+- **Callback relay via `NativeCallable.listener`** (§2.5.4). The relay is a
+  versioned native ABI, not just a raw Dart function-pointer address passed
+  over a method channel. V1 exposes one C-callable trampoline shape:
+
+  ```c
+  typedef void (*fft_callback_v1)(
+    uint64_t relay_id,
+    const uint8_t* bytes,
+    intptr_t length,
+    uint64_t sequence
+  );
+  ```
+
+  The Dart side owns the `NativeCallable.listener` and exposes a small helper:
 
   ```dart
+  typedef CallbackSig = Void Function(
+    Uint64 relayId,
+    Pointer<Uint8> bytes,
+    IntPtr length,
+    Uint64 sequence,
+  );
+
   class ForegroundTaskCallbackRelay {
-    /// Returns a raw native function pointer that the plugin's native side
-    /// can invoke from any thread. The pointer posts the payload to this
-    /// isolate's port, where [onEvent] runs synchronously with respect to
-    /// the task isolate.
-    ///
-    /// Safe to call from the task isolate's entrypoint. Dispose by calling
-    /// [close] before the isolate exits, to release the `NativeCallable`.
-    Pointer<NativeFunction<CallbackSig>> register(
-      void Function(Pointer<Uint8> bytes, int length) onEvent,
-    );
-    void close();
+    /// Registers a V1 relay and returns the opaque native pointer address plus
+    /// the relay id that native must echo on every callback.
+    ForegroundTaskRelayRegistration register(
+      void Function(Uint8List bytes) onEvent, {
+      int maxInFlight = 64,
+    });
+
+    /// Sends stop(relayId), waits for stopped(relayId), then closes the
+    /// NativeCallable. Native must not invoke the pointer after this completes.
+    Future<void> stop(int relayId);
+  }
+
+  class ForegroundTaskRelayRegistration {
+    final int abiVersion; // 1 for fft_callback_v1.
+    final int relayId;
+    final int callbackAddress; // NativeCallable.nativeFunction.address.
+    final int maxInFlight;
   }
   ```
 
-  Plugin authors (or app authors for closed-source plugins) wire their
-  native side to accept that pointer through a new FFI boundary function
-  such as `ffSetEventCallback(Pointer fn)` and invoke it on whatever thread
-  the plugin currently produces events on. The plugin ships one
+  ABI rules for V1:
+
+  - Kotlin and Swift wrappers treat the function pointer as an opaque
+    pointer-sized value (`jlong` on Android/JNI, `UInt64` or `UInt` on Swift)
+    and never narrow it to `Int32`. Kotlin does not call the pointer directly;
+    it passes the `jlong` to a tiny JNI/C or C++ shim that casts it to
+    `fft_callback_v1` and invokes the C-callable trampoline. Swift should also
+    go through a C-compatible shim or an explicitly typed
+    `@convention(c)` wrapper.
+  - `relay_id` identifies the registered callback stream. Native must echo it
+    unchanged; Dart rejects unknown ids. `sequence` is monotonically increasing
+    per `relay_id` and is used only for acknowledgement and shutdown ordering.
+  - `bytes` is immutable event data owned by native. `length` is pointer-sized
+    (`intptr_t` / Dart `IntPtr`) and must be non-negative. Native keeps the
+    pointed-to memory alive until Dart acknowledges the matching `sequence`.
+    Dart copies the bytes into a `Uint8List` immediately, before running user
+    code, and sends the acknowledgement after the copy succeeds. The ack is
+    not delayed until the user callback finishes.
+  - Each `relay_id` has a bounded in-flight window; V1 defaults to 64
+    unacknowledged events. When the window is full, native must either pause
+    the producer or drop according to that plugin's documented policy. It must
+    not allocate an unbounded queue behind the relay.
+  - Shutdown is a two-phase handshake. Dart first sends `stop(relay_id)` over
+    the relay control channel. Native unregisters the callback, stops accepting
+    new producer events for that relay, waits until all already-in-flight
+    sequences are acknowledged, and replies `stopped(relay_id)`. Only after
+    that reply may Dart call `NativeCallable.close()`.
+
+  Plugin authors (or app authors for closed-source plugins) wire their native
+  side to accept the V1 registration payload (`abiVersion`, `relayId`,
+  `callbackAddress`, `maxInFlight`) through a small FFI/JNI/Swift-callable
+  boundary such as `ffRegisterEventCallbackV1(...)`. The plugin ships one
   representative example in `example/` to keep the API honest.
 - The repeat-event timer moves entirely into Dart (a simple `Timer.periodic`) inside the task isolate, so there is no native ↔ Dart hop per tick. This is actually a small win: it removes one of the current sources of main-thread traffic.
 
@@ -752,3 +806,99 @@ As part of this work we ship:
 - [dart-lang/sdk#46943 — API to allow setting thread pinning for Isolates](https://github.com/dart-lang/sdk/issues/46943)
 - [dart-lang/sdk#56841 — runSync / synchronous isolate entry](https://github.com/dart-lang/sdk/issues/56841)
 - [naviter/flutter_threading — reproducer](https://github.com/naviter/flutter_threading)
+
+---
+
+## 14. Review issues found on 2026-04-30
+
+These are the remaining design / implementation concerns found during review.
+They should stay visible until each one is either fixed in code or explicitly
+accepted as a documented limitation.
+
+Criticality scale used below: **Critical** = implementation blocker or likely
+crash / correctness hazard, **High** = major production or migration risk,
+**Medium** = important but primarily documentation / expectation-management
+risk.
+
+1. **`backgroundIsolate` is not yet an ecosystem-wide compatibility fix.**
+
+   Criticality: **High**
+
+   The proposed `NativeCallable.listener` relay only helps plugins that add a
+   native integration point and route their callbacks through it. Existing
+   platform-channel-only plugins (BLE, sensors, location, Firebase, etc.) will
+   still fail to deliver inbound `EventChannel` / `setMessageHandler` messages
+   into the task isolate without per-plugin work. The risk table currently marks
+   this as "resolved in design", but for the wider Flutter ecosystem it is still
+   a migration requirement, not a transparent fix.
+
+2. **The FFI callback relay needs a concrete native ABI contract.**
+
+   Criticality: **Critical**
+   Status: **Solved**
+
+   Passing `NativeCallable.listener.nativeFunction.address` over a method
+   channel is not enough for a Kotlin / Swift plugin to call it safely. The plan
+   still needs a minimal C/JNI/Swift-callable trampoline contract, pointer-size
+   handling, memory ownership rules, backpressure / acknowledgement behavior,
+   and a shutdown handshake that guarantees native code stops invoking the
+   pointer before Dart calls `NativeCallable.close()`.
+
+   **Proposed fix:** make §7.3 define a versioned relay ABI before any code
+   lands. V1 should expose only a C-callable trampoline, with Kotlin/Swift
+   wrappers treating the Dart function pointer as an opaque `jlong`/`UInt64`
+   and never narrowing it:
+
+   ```c
+   typedef void (*fft_callback_v1)(
+     uint64_t relay_id,
+     const uint8_t* bytes,
+     intptr_t length,
+     uint64_t sequence
+   );
+   ```
+
+   Native code must pass immutable bytes that stay alive until the Dart relay
+   acknowledges `sequence`; Dart copies the payload before running user code and
+   sends the acknowledgement after the copy, not after user callback completion.
+   The relay should document a small bounded in-flight window (for example 64
+   events per `relay_id`), where native either drops according to the plugin's
+   documented policy or pauses its producer until acknowledgements arrive.
+   Shutdown is a two-phase handshake: Dart first sends `stop(relay_id)`, native
+   unregisters the callback and waits until all in-flight sequences are acked,
+   then replies `stopped(relay_id)`. Only after that reply may Dart call
+   `NativeCallable.close()`.
+
+3. **Runtime fallback for ignored opt-out flags is planned but not implemented.**
+
+   Criticality: **High**
+
+   The docs describe comparing FFI-backed `debugThreadId()` values and treating
+   `dedicatedEngine` as `mergedEngine` when the flag is ignored. Current Android
+   and iOS native code only checks whether the manifest / plist flag is present;
+   if Flutter 3.38+ ignores the flag, `effectiveExecutionMode` can still report
+   `dedicatedEngine` even though the real engine topology is merged. The
+   detection result needs to feed back into logs and effective-mode reporting.
+
+4. **The "separate OS thread" wording is stronger than Dart's public guarantee.**
+
+   Criticality: **Medium**
+
+   `Isolate.spawn` is expected to move the nested task isolate off the merged
+   UI/platform thread in current Flutter builds, and issue repros support that,
+   but Dart does not yet guarantee a pinned or dedicated thread. Until
+   dart-lang/sdk#46943 lands, the docs should treat `backgroundIsolate` as
+   "off the UI thread in supported Flutter runtimes, not pinned and not
+   real-time" and require device integration tests before recommending it as the
+   main Flutter 3.38+ migration.
+
+5. **Repeat-event ownership is underspecified for `backgroundIsolate`.**
+
+   Criticality: **High**
+
+   Section 7.3 says the repeat timer moves entirely into Dart, while the
+   existing Android / iOS services currently own repeat scheduling and service
+   updates mutate native `taskEventAction`. Phase 2 needs to spell out how
+   `updateService` changes the interval/type after startup, which isolate owns
+   cancellation, and how `onDestroy` races are handled when the timer is no
+   longer native-owned.

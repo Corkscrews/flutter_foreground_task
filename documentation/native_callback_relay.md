@@ -47,60 +47,111 @@ final ForegroundTaskCallbackRelay relay =
   // Parse `bytes` however your plugin's wire format encodes events.
   // Called on *this* isolate's event loop regardless of which OS
   // thread the native side invoked it on.
+}, relayId: 42, onAcknowledge: (ForegroundTaskRelayAck ack) {
+  // Tell native that `ack.sequence` has been copied and its buffer can be
+  // released/reused.
 });
 
-// Hand the native function pointer to your native side. On Android /
-// iOS plugin code this is typically done by passing `relay.address`
-// (an int) through a MethodChannel and reconstituting it as
-// `void (*)(uint8_t*, int32_t)` in C / Kotlin / Swift.
-await _myPlugin.channel.invokeMethod('installCallback', relay.address);
+// Hand the V1 registration payload to native. Native treats
+// `callbackAddress` as an opaque pointer-sized value and invokes it through
+// a C-compatible `fft_callback_v1` trampoline.
+await _myPlugin.channel.invokeMethod(
+  'installCallbackV1',
+  relay.registration.toJson(),
+);
 
-// When you're done, release the NativeCallable. Tell the native side
-// to stop issuing events first; invoking a closed relay is undefined
-// behaviour.
-relay.close();
+// When you're done, request native shutdown and wait for it to unregister the
+// callback before the NativeCallable is closed.
+await relay.stop();
 ```
 
 ### Native side (Android / Kotlin sketch)
 
 ```kotlin
-// The Dart side has sent us `pointerAddress` (a Long).
-private var callback: CPointer<CFunction<(CValuesRef<ByteVar>, Int) -> Unit>>? = null
+data class RelayRegistration(
+    val abiVersion: Int,
+    val relayId: Long,
+    val callbackAddress: Long,
+    val maxInFlight: Int,
+)
 
-fun installCallback(pointerAddress: Long) {
-    callback = pointerAddress.toCPointer()
+// Kotlin keeps the pointer opaque. A tiny JNI/C shim casts callbackAddress to
+// fft_callback_v1 and invokes it; Kotlin never narrows the Long to Int.
+private var registration: RelayRegistration? = null
+private var nextSequence = 0L
+
+fun installCallbackV1(payload: Map<String, Any>) {
+    registration = RelayRegistration(
+        abiVersion = payload["abiVersion"] as Int,
+        relayId = payload["relayId"] as Long,
+        callbackAddress = payload["callbackAddress"] as Long,
+        maxInFlight = payload["maxInFlight"] as Int,
+    )
 }
 
 fun onEvent(payload: ByteArray) {
-    val cb = callback ?: return
-    memScoped {
-        val buffer = allocArray<ByteVar>(payload.size)
-        for (i in payload.indices) buffer[i] = payload[i]
-        cb.invoke(buffer, payload.size)
-        // buffer goes out of scope after `memScoped` returns; the
-        // relay has already taken a copy internally before this line.
-    }
+    val relay = registration ?: return
+    val sequence = nextSequence++
+    // Allocate/copy a stable buffer and keep it alive until Dart acknowledges
+    // `sequence`; do not use a stack/memScoped buffer for listener callbacks.
+    val bufferAddress = allocateStableNativeBuffer(payload)
+    FftRelayJni.invokeCallbackV1(
+        relay.callbackAddress,
+        relay.relayId,
+        bufferAddress,
+        payload.size,
+        sequence,
+    )
+}
+
+fun onAck(relayId: Long, sequence: Long) {
+    releaseStableNativeBuffer(relayId, sequence)
 }
 ```
 
 ### Native side (iOS / Swift sketch)
 
 ```swift
-typealias CallbackFn = @convention(c) (UnsafeMutablePointer<UInt8>?, Int32) -> Void
-private var callback: CallbackFn?
+typealias CallbackFn = @convention(c) (
+    UInt64,
+    UnsafePointer<UInt8>?,
+    Int,
+    UInt64
+) -> Void
 
-func installCallback(pointerAddress: Int) {
-    let raw = UnsafeRawPointer(bitPattern: pointerAddress)!
+struct RelayRegistration {
+    let abiVersion: Int
+    let relayId: UInt64
+    let callbackAddress: UInt64
+    let maxInFlight: Int
+}
+
+private var registration: RelayRegistration?
+private var callback: CallbackFn?
+private var nextSequence: UInt64 = 0
+
+func installCallbackV1(_ payload: [String: Any]) {
+    let relay = RelayRegistration(
+        abiVersion: payload["abiVersion"] as! Int,
+        relayId: payload["relayId"] as! UInt64,
+        callbackAddress: payload["callbackAddress"] as! UInt64,
+        maxInFlight: payload["maxInFlight"] as! Int
+    )
+    registration = relay
+    let raw = UnsafeRawPointer(bitPattern: UInt(relay.callbackAddress))!
     callback = unsafeBitCast(raw, to: CallbackFn.self)
 }
 
 func onEvent(_ payload: Data) {
-    guard let cb = callback else { return }
-    payload.withUnsafeBytes { (rawBuf: UnsafeRawBufferPointer) in
-        let ptr = UnsafeMutablePointer<UInt8>(
-            mutating: rawBuf.bindMemory(to: UInt8.self).baseAddress!)
-        cb(ptr, Int32(payload.count))
-    }
+    guard let relay = registration, let cb = callback else { return }
+    let sequence = nextSequence
+    nextSequence += 1
+    let stableBuffer = allocateStableNativeBuffer(payload, sequence: sequence)
+    cb(relay.relayId, stableBuffer, payload.count, sequence)
+}
+
+func onAck(relayId: UInt64, sequence: UInt64) {
+    releaseStableNativeBuffer(relayId: relayId, sequence: sequence)
 }
 ```
 
@@ -110,24 +161,15 @@ func onEvent(_ payload: Data) {
 **asynchronously**: the native call returns immediately and the Dart
 closure runs on the originating isolate's event loop. That means the
 bytes are read on the Dart side **after** the native call has returned.
-The native caller therefore **must keep the buffer alive until Dart has
-had a chance to dispatch the event**.
+The native caller therefore **must keep the buffer alive until Dart
+acknowledges the event's `sequence`**. Dart copies the payload before
+running user code and invokes `onAcknowledge` after the copy succeeds.
+The acknowledgement is not delayed until the user callback completes.
 
-Two patterns satisfy this:
-
-1. **Per-event allocation.** The native side allocates a fresh buffer
-   per event (`malloc`, `calloc`, or equivalent) and the *Dart side*
-   frees it after `onEvent` has copied the contents.
-
-   > The current relay implementation does not free native memory for
-   > you — if your native code relies on heap allocations, wrap the
-   > relay with a second pointer the Dart side can invoke to hand
-   > ownership back.
-2. **Single long-lived buffer.** The native side owns a buffer that
-   lives at least until the relay is closed (or until it has received
-   an acknowledgement that the current event has been consumed). The
-   native caller must not mutate the buffer between the call and the
-   Dart-side dispatch.
+Each relay has a bounded in-flight window. The Dart helper exposes
+`maxInFlight` in the registration payload; native must either pause the
+producer or drop according to the plugin's documented policy when that
+window is full. Do not hide an unbounded queue behind the relay.
 
 If neither pattern fits cleanly, use a primitive-only signature
 (`void (*)(int64_t)`, `void (*)(int32_t, int32_t)`, …) so the payload
@@ -142,9 +184,11 @@ with the primitive signature you want.
 - Single-consumer: only one native subscriber should hold the pointer
   at a time. If multiple subscribers need delivery, create one relay
   per subscriber or multiplex on top of a single one.
-- Call `close()` before the isolate exits. `close()` is idempotent;
-  accessing `nativeFunction` or `address` after `close()` throws
-  `StateError`.
+- Call `stop()` before the isolate exits. Native should unregister the
+  callback, wait until all in-flight sequences are acknowledged, then
+  complete the stop hook so Dart can close the `NativeCallable`.
+- `close()` remains available for tests and already-stopped native state.
+  Accessing `nativeFunction` or `address` after `close()` throws `StateError`.
 
 ## Design references
 
