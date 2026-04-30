@@ -17,7 +17,7 @@ Flutter 3.29 started merging the platform thread with the UI (Dart) thread, and 
 
 The temporary escape hatches (`DisableMergedPlatformUIThread` on Android, `FLTEnableMergedPlatformUIThread=false` on iOS) stopped working in **Flutter 3.38**. At the time of writing there is no official replacement yet:
 
-- `Isolate.spawn` is the Flutter team's preferred migration path, but it does not support `MethodChannel.setMessageHandler` on `BackgroundIsolateBinaryMessenger`, so plugins that deliver events over platform channels (BLE, sensors, location...) break in background isolates.
+- `Isolate.spawn` is the Flutter team's preferred migration path, but it does not support `MethodChannel.setMessageHandler` on `BackgroundIsolateBinaryMessenger`, so plugins that deliver inbound events over platform channels (BLE, sensors, location, Firebase messaging...) need a relay-aware native integration before they can work in background isolates.
 - Dart SDK is likely to add `Isolate.spawn(..., dedicatedThread: true)` ([dart-lang/sdk#46943](https://github.com/dart-lang/sdk/issues/46943)), but it is not yet implemented and does not fix the callback problem.
 - The "headless engine on a dedicated thread" proposal ([flutter/flutter#176053](https://github.com/flutter/flutter/issues/176053)) is `P2` and was pushed back by the engine team.
 
@@ -189,7 +189,7 @@ The public documentation (§7.5, `documentation/threading_model.md`) already
 calls this out as "separate thread, not a pinned thread"; keep that framing
 when writing user-facing copy.
 
-### 2.5.4 `MethodChannel.setMessageHandler` callbacks can be delivered via FFI
+### 2.5.4 `MethodChannel.setMessageHandler` callbacks can migrate via FFI
 
 > "Callbacks won't work but can be achieved via hacking the ffi api."
 > "Did you use NativeCallable?
@@ -198,8 +198,10 @@ when writing user-facing copy.
 > [2026-04-19](https://github.com/Dev-hwang/flutter_foreground_task/issues/352#issuecomment-3007198987),
 > [2026-04-20](https://github.com/Dev-hwang/flutter_foreground_task/issues/352#issuecomment-3017642842)
 
-**Status**: ✅ **Adopted as the callback-delivery mechanism.** This removes the
-"non-starter" caveat in §5 and the corresponding risk row in §10. Concretely:
+**Status**: ✅ **Adopted as an opt-in callback migration path.** This solves the
+callback problem only for plugins that adopt the relay; it does not make
+arbitrary `EventChannel` / `setMessageHandler` traffic work in a background
+isolate. Concretely:
 
 - [`NativeCallable.listener`](https://api.dart.dev/dart-ffi/NativeCallable/NativeCallable.listener.html)
   creates a native function pointer that posts to the port of the isolate
@@ -219,9 +221,11 @@ The implementation shape is described in the revised §7.3 and prototyped in
 §8 Phase 2. It is deliberately opt-in per plugin: we ship a **generic
 `NativeCallable.listener` relay** so that plugin authors (or app authors) can
 bridge their own channel-callback plugins without reinventing the FFI glue.
-This supersedes the §5 hard constraint "method-channel callbacks must keep
-working" — the constraint is now "*invokeMethod* must keep working, and
-incoming callbacks must be reachable via a documented FFI path".
+This supersedes the old §5 "callback problem is a non-starter" constraint only
+for relay-aware plugins. Platform-channel-only plugins remain incompatible with
+`backgroundIsolate` for inbound callbacks until they add a native relay
+integration; apps that depend on those callbacks should choose `mergedEngine`
+or `dedicatedEngine` where the legacy flags are still honored.
 
 See the updated §12 open question about whether to ship this relay as part of
 the plugin or as a sibling package.
@@ -354,7 +358,7 @@ Constraints (hard):
 - **Must not break the existing `TaskHandler` API.** Users rely on `onStart`/`onRepeatEvent`/etc.
 - **Must not rely on unreleased APIs** as the only path. Anything we depend on must exist today.
 - **Must not require every user to rewrite their app.** A small, clearly-documented migration is acceptable; a forced architectural rewrite is not.
-- **`invokeMethod` must keep working, and incoming callbacks must be reachable via a documented FFI path.** A large fraction of our users drive a plugin that uses `MethodChannel.setMessageHandler` (BLE, location, sensors). `BackgroundIsolateBinaryMessenger` cannot deliver those callbacks directly ([flutter/flutter#119207](https://github.com/flutter/flutter/issues/119207)), so for `backgroundIsolate` mode the plugin exposes a `NativeCallable.listener`-based relay (§2.5.4, §7.3). Plugins that already expose an FFI surface get callbacks "for free"; plugins that don't can either stay on `mergedEngine`/`dedicatedEngine` or adopt the relay.
+- **`invokeMethod` must keep working, and incoming callbacks must have a documented migration path.** A large fraction of our users drive plugins that use `MethodChannel.setMessageHandler` / `EventChannel` streams (BLE, location, sensors, Firebase messaging). `BackgroundIsolateBinaryMessenger` cannot deliver those callbacks directly ([flutter/flutter#119207](https://github.com/flutter/flutter/issues/119207)), so for `backgroundIsolate` mode the plugin exposes a `NativeCallable.listener`-based relay (§2.5.4, §7.3). Apps must audit callback-driven plugins before choosing this mode: plugins with no inbound callbacks are compatible, relay-aware plugins are compatible after migration, and platform-channel-only callback plugins must stay on `mergedEngine` / `dedicatedEngine` where available.
 
 Non-goals:
 
@@ -372,7 +376,7 @@ We will offer **three execution modes** (internally; exposed as one `enum` on th
 |------|----------------------|------|------|----------|
 | `dedicatedEngine` *(current behavior, pre-3.38 only)* | Secondary `FlutterEngine` with global merge flag disabled | Full plugin support, method-channel callbacks work, same API as today | Global flag, deprecated/removed in 3.38+, forces main app onto separated threads too | Android manifest + iOS Info.plist flags still honored |
 | `mergedEngine` *(default on 3.29+)* | Secondary `FlutterEngine` multiplexed on main thread | Works on every Flutter version, plugin API unchanged, method-channel callbacks work | Heavy work blocks the UI. Requires user discipline (offload via FFI/JNI/`compute`). | Nothing (default) |
-| `backgroundIsolate` *(new)* | Secondary `FlutterEngine` spawned by the service (keeps process + plugins alive), and inside that engine a pure Dart `Isolate` spawned via `Isolate.spawn` with the engine's `RootIsolateToken`. `MethodChannel.invokeMethod` works through `BackgroundIsolateBinaryMessenger`; incoming `setMessageHandler`-style callbacks are relayed through a `NativeCallable.listener` FFI trampoline (§2.5.4, §7.3). | Separate OS thread from the UI (Dart VM thread pool — not pinned until [dart-lang/sdk#46943](https://github.com/dart-lang/sdk/issues/46943) ships, see §2.5.3), survives UI engine teardown, safe against merge regression | No `dart:ui`. Plugins that rely on `setMessageHandler` require the FFI relay on their native side (or must stay on `mergedEngine`). | `RootIsolateToken` support in user-facing plugins (Flutter 3.7+) |
+| `backgroundIsolate` *(new)* | Secondary `FlutterEngine` spawned by the service (keeps process + plugins alive), and inside that engine a pure Dart `Isolate` spawned via `Isolate.spawn` with the engine's `RootIsolateToken`. `MethodChannel.invokeMethod` works through `BackgroundIsolateBinaryMessenger`; incoming callbacks work only for plugins that adopt the `NativeCallable.listener` relay (§2.5.4, §7.3). | Separate OS thread from the UI (Dart VM thread pool — not pinned until [dart-lang/sdk#46943](https://github.com/dart-lang/sdk/issues/46943) ships, see §2.5.3), survives UI engine teardown, safe against merge regression | No `dart:ui`. Platform-channel-only inbound callbacks (`EventChannel`, `setMessageHandler`) do not work until the plugin adds the relay; stream-heavy plugins such as BLE, sensors, location, and Firebase messaging need explicit verification. | Flutter 3.7+ `RootIsolateToken` support plus a plugin audit: no inbound callbacks, or relay-aware callbacks |
 
 ### 6.1 Why not just "pick one"?
 
@@ -400,8 +404,10 @@ Add a new enum and an option on `ForegroundTaskOptions`:
 /// - [dedicatedEngine]: Legacy behavior. A secondary `FlutterEngine`
 ///   is created and, if the platform allows it, the global
 ///   merged-thread flag is expected to be set so this engine runs
-///   on a separate OS thread. Falls back to [mergedEngine] when the
-///   flag is not effective (Flutter 3.38+) or absent.
+///   on a separate OS thread. If the flag is absent, startup uses
+///   [mergedEngine]. If the flag is present but ignored by the
+///   runtime (Flutter 3.38+), Phase 1 runtime verification must log
+///   the mismatch and report [mergedEngine] as the effective mode.
 /// - [mergedEngine]: A secondary `FlutterEngine` is created but is
 ///   multiplexed onto the main platform thread. Plugin API remains
 ///   fully available, including method-channel callbacks.
@@ -412,9 +418,9 @@ Add a new enum and an option on `ForegroundTaskOptions`:
 ///   `TaskHandler`. `MethodChannel.invokeMethod` works through
 ///   `BackgroundIsolateBinaryMessenger` initialised with the
 ///   secondary engine's `RootIsolateToken`. Incoming plugin callbacks
-///   are relayed via `NativeCallable.listener` (see the threading
-///   model doc) instead of `setMessageHandler` — plugins that don't
-///   adopt the relay won't deliver callbacks into this mode.
+///   work only for relay-aware plugins that route them through
+///   `NativeCallable.listener` (see the threading model doc);
+///   platform-channel-only callbacks won't deliver into this mode.
 enum TaskExecutionMode {
   dedicatedEngine,
   mergedEngine,
@@ -627,7 +633,28 @@ Implementation notes:
   `callbackAddress`, `maxInFlight`) through a small FFI/JNI/Swift-callable
   boundary such as `ffRegisterEventCallbackV1(...)`. The plugin ships one
   representative example in `example/` to keep the API honest.
-- The repeat-event timer moves entirely into Dart (a simple `Timer.periodic`) inside the task isolate, so there is no native ↔ Dart hop per tick. This is actually a small win: it removes one of the current sources of main-thread traffic.
+- **Repeat-event ownership in `backgroundIsolate` mode.** Native owns
+  foreground-service lifetime, notification updates, wakelock, OS callbacks,
+  and the public `updateService` entrypoint. The secondary-engine bootstrap
+  isolate serializes scheduling messages. The task isolate owns the active Dart
+  `Timer.periodic` only after it has acknowledged the scheduling generation.
+  Native must not also fire `onRepeatEvent` in this mode.
+  - Startup sends the initial `TaskEventAction` from native to the bootstrap
+    isolate and then to the task isolate. The task isolate starts
+    `Timer.periodic` only after `TaskHandler.onStart` completes, then sends
+    `repeatReady(generation)` so the bootstrap can record the active
+    generation.
+  - `updateService` increments a generation number and sends
+    `replaceRepeatAction(generation, action)` through the bootstrap isolate.
+    The task isolate cancels the previous timer before starting the new one and
+    acknowledges the generation that is now active.
+  - `stopService` / `onDestroy` sends `cancelRepeat(generation)` before
+    dispatching destroy. The task isolate cancels the timer synchronously,
+    suppresses stale ticks for older generations, then runs
+    `TaskHandler.onDestroy`.
+  - Tests must cover startup, interval replacement, cancellation during an
+    in-flight tick, and `onDestroy` ordering before this mode is considered
+    production-ready.
 
 ### 7.4 Feature detection and fallback
 
@@ -637,7 +664,9 @@ merge opt-out flag. Detection must happen in two phases:
 1. **Configuration-time check**:
    - **Android**: read the `DisableMergedPlatformUIThread` meta-data ourselves and surface a warning at startup if it is missing but the user asked for `dedicatedEngine`.
    - **iOS**: read `FLTEnableMergedPlatformUIThread` from `Info.plist`. Same warning.
-2. **Runtime verification when the flag is present**:
+2. **Runtime verification when the flag is present** *(Phase 1 implementation
+   requirement; not shipped until the result feeds logs and
+   `effectiveExecutionMode`)*:
    - Do **not** use a `MethodChannel` handler that returns
      `Process.myTid()` / `pthread_mach_thread_np(pthread_self())`. By default,
      Flutter executes platform-channel handlers on the platform main thread
@@ -653,18 +682,28 @@ merge opt-out flag. Detection must happen in two phases:
    - When `executionMode = dedicatedEngine` and the manifest/plist flag is
      present, collect both values after `TaskHandler.onStart`.
    - If they still match, log once that the runtime ignored the opt-out flag
-     and treat the effective mode as `mergedEngine`.
+     and report the effective mode as `mergedEngine`.
 
-No crashes. Worst case, we silently do what we'd do today and tell the user about it in logs + README.
+Until that feedback loop is implemented on both Android and iOS, documentation
+must present this as planned fallback behavior. Users who cannot rely on the
+legacy flags should verify with `debugThreadId()` themselves or choose
+`mergedEngine` / `backgroundIsolate` after auditing their plugins.
 
 ### 7.5 Documentation deliverables
 
 As part of this work we ship:
 
 1. This file (`documentation/merged_platform_ui_thread_mitigation.md`).
-2. A new top-level `documentation/threading_model.md` explaining the three modes, the trade-offs, how to pick one, and how to mitigate main-thread contention via `compute`, FFI, Kotlin/Swift worker threads, etc.
-3. A `CHANGELOG.md` entry explicitly calling out the Flutter 3.29+ regression and our recommended migration.
-4. README updates (linking to the new docs; updating the "important notes" box).
+2. A new top-level `documentation/threading_model.md` explaining the three modes, the trade-offs, how to pick one, and how to mitigate main-thread contention via `compute`, FFI, Kotlin/Swift worker threads, etc. It must include this compatibility matrix:
+
+   | Plugin behavior | `backgroundIsolate` support | Guidance |
+   |-----------------|-----------------------------|----------|
+   | No inbound callbacks; app only calls plugin methods | Compatible | Audit for hidden streams, then use `backgroundIsolate` if CPU isolation is needed. |
+   | Inbound callbacks routed through the relay | Compatible after plugin migration | Use the V1 `NativeCallable.listener` relay and cover it with a device test. |
+   | Platform-channel-only inbound callbacks (`EventChannel`, `setMessageHandler`) | Not compatible | Use `mergedEngine` or `dedicatedEngine` where available until the plugin adopts the relay. |
+
+3. A `CHANGELOG.md` entry explicitly calling out the Flutter 3.29+ regression and our recommended migration. It must distinguish the shipped FFI `debugThreadId()` probe from the planned runtime demotion of ignored `dedicatedEngine` opt-out flags.
+4. README updates (linking to the new docs; updating the "important notes" box). The README mode-selection guidance must tell users to audit callback-driven plugins before choosing `backgroundIsolate`, explicitly including BLE, sensors, location, Firebase messaging, and similar stream-heavy plugins.
 
 ---
 
@@ -684,11 +723,13 @@ As part of this work we ship:
 3. ✅ **Shipped** — `lib/utils/thread_id_probe.dart` exposes a `nativeThreadId()`
    helper backed by `package:universal_ffi/ffi.dart` (`gettid` on Android,
    `pthread_mach_thread_np(pthread_self())` on iOS/macOS). Reuse it from
-   `MethodChannelFlutterForegroundTask.debugThreadId` and from the
-   `TaskExecutionMode` runtime-verification logic. Do **not** implement this
+   `MethodChannelFlutterForegroundTask.debugThreadId`. Phase 1 runtime
+   verification will also reuse it once effective-mode reporting is wired. Do
+   **not** implement this
    via `MethodChannel`; that only reports the native handler thread unless the
    channel uses a Task Queue.
-4. When `startService` is called with `executionMode = dedicatedEngine`:
+4. **Implementation requirement** — when `startService` is called with
+   `executionMode = dedicatedEngine`:
    - If the flag is missing → log a clear message and continue with
      `mergedEngine`.
    - If the flag is present → capture a UI-isolate TID before service start and
@@ -696,13 +737,18 @@ As part of this work we ship:
    - If the values differ → keep `dedicatedEngine`.
    - If the values match → log a clear message ("The merged-thread opt-out flag
      is present but the runtime still scheduled both isolates on the same OS
-     thread. Falling back to mergedEngine."), continue with `mergedEngine`.
+     thread. Reporting mergedEngine as the effective mode."), continue with
+     `mergedEngine`, and expose `mergedEngine` via the public
+     `effectiveExecutionMode` value.
+   - Until Android and iOS both implement the log + effective-mode feedback
+     loop and have a Flutter 3.38+ device test for it, user-facing docs must
+     describe this fallback as planned behavior rather than shipped behavior.
 
 ### Phase 2 — `backgroundIsolate` mode
 
 1. Dart side:
    - Add `_BackgroundIsolateBootstrap` that runs as the secondary engine's Dart entrypoint. It captures `RootIsolateToken.instance`, calls `Isolate.spawn` to create the task isolate, sets up the `SendPort`/`ReceivePort` bridge, and forwards method-channel lifecycle calls (`onStart`, `onRepeatEvent`, `onDestroy`, `onReceiveData`, notification callbacks) to the task isolate.
-   - Inside the task isolate, add `_BackgroundIsolateDispatcher` that calls `BackgroundIsolateBinaryMessenger.ensureInitialized(token)`, instantiates the user's `TaskHandler`, and drives `onStart`/`onRepeatEvent`/`onDestroy`. The repeat-event timer lives here.
+   - Inside the task isolate, add `_BackgroundIsolateDispatcher` that calls `BackgroundIsolateBinaryMessenger.ensureInitialized(token)`, instantiates the user's `TaskHandler`, and drives `onStart`/`onRepeatEvent`/`onDestroy`. The repeat-event timer lives here and follows the generation protocol in §7.3: startup waits for `repeatReady(generation)`, `updateService` sends `replaceRepeatAction(generation, action)`, and `stopService` / `onDestroy` sends `cancelRepeat(generation)` before destroy.
    - Add `ForegroundTaskCallbackRelay` (§7.3) wrapping `NativeCallable.listener` — lifecycle is tied to the task isolate.
    - `FlutterForegroundTaskController.startService` detects the mode and picks dispatcher: engine-only (`mergedEngine`/`dedicatedEngine`) vs engine + nested isolate (`backgroundIsolate`).
 2. Android side:
@@ -713,7 +759,16 @@ As part of this work we ship:
 4. Callback-relay docs:
    - Add `documentation/native_callback_relay.md` (new) that shows the minimal Kotlin/Swift side of a plugin integrating the FFI callback trampoline.
    - Wire one sensor-ish example in `example/` to exercise the relay end-to-end.
-5. Provide a `README` section: "Which mode should I pick?" flowchart:
+5. Repeat scheduling tests:
+   - Cover startup ordering (`onStart` completes before the first timer starts
+     and `repeatReady(generation)` is recorded).
+   - Cover `updateService` replacing the interval/type with a new generation
+     and cancelling the previous timer.
+   - Cover `stopService` / `onDestroy` cancelling the active generation before
+     destroy and suppressing stale in-flight ticks.
+   - Assert native does not dispatch `onRepeatEvent` directly in
+     `backgroundIsolate` mode.
+6. Provide a `README` section: "Which mode should I pick?" flowchart:
    - Does your task use plugins with `setMessageHandler` callbacks **and** those plugins don't expose (and you don't want to add) an FFI callback trampoline? → `mergedEngine` (or `dedicatedEngine` on Flutter ≤ 3.37).
    - Is your task CPU-bound and uses only FFI / pure Dart / plugins you call into (or plugins that adopt the relay)? → `backgroundIsolate`.
    - Are you on Flutter ≤ 3.37 and the escape-hatch flag is set? → `dedicatedEngine` (old behavior).
@@ -746,9 +801,17 @@ As part of this work we ship:
     - `dedicatedEngine` (flag honored) → distinct TID.
     - `mergedEngine` → same TID as UI.
     - `backgroundIsolate` → distinct TID (most of the time; thread-pool).
+  - On Flutter 3.38+, start `dedicatedEngine` with the legacy opt-out flag
+    present and verify Android / iOS log the ignored-flag warning, expose
+    `mergedEngine` as `effectiveExecutionMode`, and document the fallback as
+    shipped only after this test passes.
   - Block the UI isolate for 500 ms and verify:
     - In `mergedEngine` the task's `onRepeatEvent` also stalls.
     - In `backgroundIsolate` it doesn't.
+  - In `backgroundIsolate`, verify repeat scheduling uses the generation
+    protocol: startup records `repeatReady(generation)`, `updateService`
+    replaces the timer without stale ticks, and `stopService` / `onDestroy`
+    cancels the active generation before destroy.
 - **Regression tests** for the existing examples app: all modes must pass the existing `example/` smoke tests on Flutter 3.22 (minimum), current stable, and master.
 - **Platform matrix**:
   - Android API 21, 26 (first with channels), 33 (POST_NOTIFICATIONS), 34 (foreground service types), 35 (compile target).
@@ -760,11 +823,11 @@ As part of this work we ship:
 
 | Risk | Mitigation |
 |------|------------|
-| `BackgroundIsolateBinaryMessenger` doesn't deliver `setMessageHandler` callbacks ([flutter/flutter#119207](https://github.com/flutter/flutter/issues/119207)). | ✅ Resolved in design — the `backgroundIsolate` mode ships a `NativeCallable.listener` relay (§2.5.4, §7.3) so plugins that adopt it can still deliver inbound events into the task isolate. Plugins that don't adopt it stay on `mergedEngine`/`dedicatedEngine`, which we document rather than silently breaking. |
+| `BackgroundIsolateBinaryMessenger` doesn't deliver `setMessageHandler` callbacks ([flutter/flutter#119207](https://github.com/flutter/flutter/issues/119207)). | ⚠️ Documented migration path — the `backgroundIsolate` mode ships a `NativeCallable.listener` relay (§2.5.4, §7.3) so plugins that adopt it can deliver inbound events into the task isolate. Existing platform-channel-only plugins are not transparently fixed; apps that depend on them must stay on `mergedEngine`/`dedicatedEngine` or add a per-plugin relay integration. |
 | Users expect `TaskHandler` to survive the UI being killed by the OS. | ✅ Resolved in design — because `backgroundIsolate` (per §2.5.1) nests the task isolate inside the **service-owned** secondary engine, the task isolate's lifetime is tied to the foreground service (notification-backed on Android), not to the UI engine. On iOS parity with today applies: the OS can still reclaim the app, but while the process is alive the isolate runs regardless of the UI engine's state. |
 | Third-party plugins register in the old engine-based flow (`setPluginRegistrantCallback`). | ✅ Resolved in design — because `backgroundIsolate` keeps the secondary engine (§2.5.1), `registerPlugins(engine)` still runs and plugins stay registered. The task isolate reaches them via `BackgroundIsolateBinaryMessenger.ensureInitialized(rootIsolateToken)` using the **secondary** engine's token. |
 | A `debugThreadId()` helper implemented through `MethodChannel` measures the wrong thread. | ✅ Resolved — the probe now runs via `package:universal_ffi/ffi.dart` inside the calling isolate (`lib/utils/thread_id_probe.dart`), so it reports the actual OS thread id of that isolate. Never infer isolate affinity from the host platform-channel handler thread. See Bug #1 in §2. |
-| Detection of `DisableMergedPlatformUIThread` effectiveness is heuristic. | Run an explicit FFI TID probe when `executionMode = dedicatedEngine` is first entered. If the TID matches the main thread, log the warning and flip to `mergedEngine`. |
+| Detection of `DisableMergedPlatformUIThread` effectiveness is heuristic. | ⚠️ Implementation requirement — run an explicit FFI TID probe when `executionMode = dedicatedEngine` is first entered. If the TID matches the main thread, log the warning and report the effective mode as `mergedEngine`; until that feedback loop lands, docs must call this a planned fallback rather than shipped behavior. |
 | Upstream lands a new API (e.g. `dedicatedThread: true`) that supersedes part of this plan. | Phase 3 leaves the `TaskExecutionMode` enum extensible. The default stays `mergedEngine`, so introducing new values is non-breaking. |
 | Users on Flutter 3.22–3.28 still get the old behavior "for free" and don't need to do anything. | Make sure `executionMode = dedicatedEngine` continues to *just work* on pre-3.29 Flutter without any warnings. |
 
@@ -823,14 +886,36 @@ risk.
 1. **`backgroundIsolate` is not yet an ecosystem-wide compatibility fix.**
 
    Criticality: **High**
+   Status: **Documentation fix applied**
 
    The proposed `NativeCallable.listener` relay only helps plugins that add a
    native integration point and route their callbacks through it. Existing
    platform-channel-only plugins (BLE, sensors, location, Firebase, etc.) will
    still fail to deliver inbound `EventChannel` / `setMessageHandler` messages
-   into the task isolate without per-plugin work. The risk table currently marks
-   this as "resolved in design", but for the wider Flutter ecosystem it is still
-   a migration requirement, not a transparent fix.
+   into the task isolate without per-plugin work. The risk table now keeps this
+   as a documented migration path rather than a transparent fix.
+
+   **Applied fix:** the relay design stays, but the documentation contract is
+   now "background isolates provide an opt-in callback migration path" rather
+   than "background isolates fix plugin callbacks." In practice:
+
+   - §2.5.4 says the relay supersedes the old "callback problem is a
+     non-starter" constraint only for plugins that adopt the relay; it does not
+     make arbitrary `EventChannel` / `setMessageHandler` traffic work in a
+     background isolate.
+   - §7.5 now requires `documentation/threading_model.md` / README to include a
+     compatibility matrix with three plugin categories: no inbound callbacks
+     (compatible), relay-aware callbacks (compatible after plugin migration),
+     and platform-channel-only inbound callbacks (not compatible with
+     `backgroundIsolate`; use `mergedEngine` or `dedicatedEngine` where
+     available).
+   - The mode-selection guidance requires app authors to audit every
+     callback-driven plugin before choosing `backgroundIsolate`, and calls out
+     BLE, sensors, location, Firebase messaging, and similar stream-heavy
+     plugins as examples that need explicit verification.
+   - The risk table remains marked as a documented migration path rather than
+     "resolved in design" until at least one representative third-party callback
+     plugin has an end-to-end relay example and passing device test.
 
 2. **The FFI callback relay needs a concrete native ABI contract.**
 
@@ -872,6 +957,7 @@ risk.
 3. **Runtime fallback for ignored opt-out flags is planned but not implemented.**
 
    Criticality: **High**
+   Status: **Documentation fix applied; runtime fallback pending**
 
    The docs describe comparing FFI-backed `debugThreadId()` values and treating
    `dedicatedEngine` as `mergedEngine` when the flag is ignored. Current Android
@@ -879,6 +965,27 @@ risk.
    if Flutter 3.38+ ignores the flag, `effectiveExecutionMode` can still report
    `dedicatedEngine` even though the real engine topology is merged. The
    detection result needs to feed back into logs and effective-mode reporting.
+
+   **Applied fix:** the documentation contract now says the fallback is a Phase
+   1 implementation requirement, not an automatic shipped fallback. Until
+   native startup consumes the FFI-backed TID comparison and updates the
+   effective-mode state, docs describe this as planned behavior only:
+
+   - §7.4 and Phase 1 keep the two-step detection design, but make clear that
+     runtime verification is not complete until the task-isolate TID result
+     feeds back into native logs and the public `effectiveExecutionMode` value.
+   - `documentation/threading_model.md` and README must not promise automatic
+     demotion from `dedicatedEngine` to `mergedEngine` on Flutter 3.38+ yet.
+     They tell users to verify with `debugThreadId()` themselves, or choose
+     `mergedEngine` / `backgroundIsolate` when they cannot rely on the legacy
+     opt-out flags.
+   - The changelog for this release must distinguish between the shipped FFI
+     thread probe and the not-yet-shipped runtime fallback. The probe can be
+     documented as available; fallback and effective-mode reporting stay under
+     "planned" until covered by device integration tests.
+   - This review item can move to **Solved** only after Android and iOS both log
+     the ignored-flag warning, expose `mergedEngine` as the effective mode, and
+     have at least one Flutter 3.38+ device test proving the demotion path.
 
 4. **The "separate OS thread" wording is stronger than Dart's public guarantee.**
 
@@ -895,10 +1002,35 @@ risk.
 5. **Repeat-event ownership is underspecified for `backgroundIsolate`.**
 
    Criticality: **High**
+   Status: **Documentation fix applied; implementation/tests pending**
 
-   Section 7.3 says the repeat timer moves entirely into Dart, while the
+   Section 7.3 previously said the repeat timer moves entirely into Dart, while the
    existing Android / iOS services currently own repeat scheduling and service
    updates mutate native `taskEventAction`. Phase 2 needs to spell out how
    `updateService` changes the interval/type after startup, which isolate owns
    cancellation, and how `onDestroy` races are handled when the timer is no
    longer native-owned.
+
+   **Applied fix:** §7.3 and Phase 2 now document a single owner for repeat
+   scheduling in `backgroundIsolate` mode. The clean contract is: native owns
+   foreground-service lifetime and receives `updateService` requests, the
+   bootstrap isolate serializes those requests, and the task isolate owns the
+   active Dart timer after acknowledging each scheduling state:
+
+   - Startup sends the initial `TaskEventAction` from native to the bootstrap
+     isolate, then to the task isolate. The task isolate starts `Timer.periodic`
+     only after `onStart` completes and the bootstrap records an
+     `repeatReady(generation)` acknowledgement.
+   - `updateService` increments a generation number and sends
+     `replaceRepeatAction(generation, action)` through the bootstrap isolate.
+     The task isolate cancels the previous timer before starting the new one
+     and acknowledges the generation that is now active.
+   - `stopService` / `onDestroy` sends `cancelRepeat(generation)` first. The
+     task isolate cancels the timer synchronously, suppresses any stale tick for
+     older generations, then runs `TaskHandler.onDestroy`.
+   - Native should not also fire `onRepeatEvent` in `backgroundIsolate` mode.
+     Its repeat scheduler is disabled for this mode; native remains responsible
+     only for service lifetime, notification updates, wakelock, and OS callbacks.
+   - This item can move to **Solved** when the generation protocol is
+     implemented and tests cover startup, interval replacement, cancellation
+     during an in-flight tick, and `onDestroy` ordering.

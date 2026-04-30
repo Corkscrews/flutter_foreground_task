@@ -667,6 +667,16 @@ An example of a background geofencing service implementation using `flutter_fore
 #### [`pedometer_service`](https://github.com/Dev-hwang/flutter_foreground_task_example/tree/main/pedometer_service)
 An example of a pedometer service implementation using `flutter_foreground_task` and `pedometer`.
 
+## Flutter Threading Migration
+
+Flutter 3.29+ changed how `FlutterEngine` threads work. If you are upgrading an existing app and used this plugin for "run background Dart work off the UI thread", use this quick guide:
+
+1. If your task is light or you already offload heavy work to native code / isolates, keep the default `TaskExecutionMode.mergedEngine`. No extra setup is needed.
+2. If you need the legacy separate-engine behavior on Flutter `3.37` or older, set `TaskExecutionMode.dedicatedEngine` and add the Android/iOS opt-out flags described in `documentation/threading_model.md`.
+3. If you are on Flutter `3.38+`, those opt-out flags are no longer honored. Stay on `mergedEngine` for now and avoid heavy work on the task isolate unless you explicitly move it elsewhere.
+
+For the internal background, mitigation plan, and why this changed, see [merged_platform_ui_thread_mitigation.md](./documentation/merged_platform_ui_thread_mitigation.md).
+
 ## More Documentation
 
 Go [here](./documentation/models_documentation.md) to learn about the `models` provided by this plugin.
@@ -678,6 +688,8 @@ Go [here](./documentation/migration_documentation.md) to `migrate` to the new ve
 Go [here](./documentation/ios_continued_processing_task.md) to set up iOS 26+ `BGContinuedProcessingTask` support for long-running user-initiated work.
 
 Go [here](./documentation/threading_model.md) to understand the Flutter 3.29+ merged platform/UI thread change, the available `TaskExecutionMode` values (`mergedEngine`, `dedicatedEngine`, `backgroundIsolate`), and how to verify the effective model with `FlutterForegroundTask.debugThreadId()`.
+
+Go [here](./documentation/merged_platform_ui_thread_mitigation.md) for the internal mitigation plan behind the threading migration.
 
 > [!WARNING]
 > `BGContinuedProcessingTask` requires **Xcode 26+** (Swift 6.2+). If you configure `IOSContinuedProcessingTaskOptions` but build with an older Xcode, the plugin will raise a fatal error at runtime. Either upgrade Xcode or leave the `continuedProcessingTask` option as `null`. See the [continued processing task documentation](./documentation/ios_continued_processing_task.md#xcode-version-requirement) for details.
