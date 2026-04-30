@@ -1,6 +1,16 @@
 ## Unreleased
 
+* [**FEAT**] Adds Swift Package Manager (SPM) support to the iOS plugin.
+* [**FEAT**] Dockerized Android integration tests for native ForegroundService lifecycle.
+* [**FEAT**] Support multiple simultaneous foreground services.
+* [**FEAT**] Add storage abstraction for Android SharedPreferences & iOS UserDefaults, stop storing data in the default bundle.
 * [**FEAT**] Add iOS 26+ `BGContinuedProcessingTask` support via `IOSContinuedProcessingTaskOptions`. When provided on `IOSNotificationOptions.continuedProcessingTask`, starting the service submits a continued processing task so the system manages progress UI and continues the work while the app is backgrounded. Report progress with `FlutterForegroundTask.updateIOSContinuedProcessingTaskProgress` and the task completes automatically when the service stops. [#349](https://github.com/Dev-hwang/flutter_foreground_task/issues/349). See [ios_continued_processing_task.md](./documentation/ios_continued_processing_task.md) for the setup guide.
+* [**FEAT**] Add `TaskExecutionMode` (`mergedEngine`, `dedicatedEngine`, `backgroundIsolate`) to `ForegroundTaskOptions`. `mergedEngine` is now the default; `backgroundIsolate` is reserved and currently falls back to `mergedEngine`. See [threading_model.md](./documentation/threading_model.md).
+* [**FEAT**] Add `MergedThreadOptOutDetector` on Android and iOS so `dedicatedEngine` warns once and falls back to `mergedEngine` when the platform opt-out flag is missing.
+* [**FEAT**] Add `ForegroundTaskCallbackRelay`, an FFI helper for delivering native callbacks into Dart isolates. See [merged_platform_ui_thread_mitigation.md](./documentation/merged_platform_ui_thread_mitigation.md).
+* [**REFACTOR**] Add internal bootstrap wiring for the future `backgroundIsolate` execution mode. Native platforms still downgrade it to `mergedEngine`.
+* [**FEAT**] Add `FlutterForegroundTask.debugThreadId()` to inspect the calling isolate's OS thread id.
+* [**DOCS**] Add threading migration notes to [README.md](./README.md) and expand [threading_model.md](./documentation/threading_model.md).
 
 ## 9.2.2
 

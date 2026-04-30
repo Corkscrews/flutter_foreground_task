@@ -15,10 +15,19 @@ private let ACTION_TASK_REPEAT_EVENT = "onRepeatEvent"
 private let ACTION_TASK_DESTROY = "onDestroy"
 
 class ForegroundTask {
+  private static var hasWarnedBackgroundIsolate = false
+  private static let warnLock = NSLock()
+
   private let serviceStatus: BackgroundServiceStatus
   private let taskData: ForegroundTaskData
   private var taskEventAction: ForegroundTaskEventAction
   private let taskLifecycleListener: FlutterForegroundTaskLifecycleListener
+
+  /// Effective execution mode after reconciliation with platform
+  /// capabilities. `.backgroundIsolate` is reserved and currently
+  /// downgraded to `.mergedEngine`; `.dedicatedEngine` is downgraded when
+  /// `FLTEnableMergedPlatformUIThread` is not set to `false` in Info.plist.
+  let effectiveExecutionMode: TaskExecutionMode
   
   private var flutterEngine: FlutterEngine? = nil
   private var backgroundChannel: FlutterMethodChannel? = nil
@@ -29,13 +38,33 @@ class ForegroundTask {
     serviceStatus: BackgroundServiceStatus,
     taskData: ForegroundTaskData,
     taskEventAction: ForegroundTaskEventAction,
+    requestedExecutionMode: TaskExecutionMode,
     taskLifecycleListener: FlutterForegroundTaskLifecycleListener
   ) {
     self.serviceStatus = serviceStatus
     self.taskData = taskData
     self.taskEventAction = taskEventAction
     self.taskLifecycleListener = taskLifecycleListener
+    self.effectiveExecutionMode = Self.resolveExecutionMode(requestedExecutionMode)
     initialize()
+  }
+
+  private static func resolveExecutionMode(_ requested: TaskExecutionMode) -> TaskExecutionMode {
+    if requested == .backgroundIsolate {
+      warnLock.lock()
+      defer { warnLock.unlock() }
+      if !hasWarnedBackgroundIsolate {
+        hasWarnedBackgroundIsolate = true
+        print(
+          "[flutter_foreground_task] TaskExecutionMode.backgroundIsolate was requested " +
+          "but is not yet fully implemented in this release. Falling back to " +
+          "TaskExecutionMode.mergedEngine. Track progress in " +
+          "documentation/merged_platform_ui_thread_mitigation.md (Phase 2)."
+        )
+      }
+      return .mergedEngine
+    }
+    return MergedThreadOptOutDetector.resolveEffectiveMode(requested)
   }
   
   private func initialize() {

@@ -455,6 +455,7 @@ abstract class FlutterForegroundServiceBase : Service() {
             serviceStatus = foregroundServiceStatus,
             taskData = foregroundTaskData,
             taskEventAction = foregroundTaskOptions.eventAction,
+            requestedExecutionMode = foregroundTaskOptions.executionMode,
             taskLifecycleListener = ForegroundServiceRuntime.listeners(serviceId)
         )
         ForegroundServiceRuntime.setTask(serviceId, task)

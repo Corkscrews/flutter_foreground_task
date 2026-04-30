@@ -28,6 +28,7 @@ let NOTIFICATION_CONTENT_BUTTONS = "buttons"
 let TASK_EVENT_ACTION = "taskEventAction" // new
 let INTERVAL = "interval" // deprecated
 let IS_ONCE_EVENT = "isOnceEvent" // deprecated
+let EXECUTION_MODE = "executionMode"
 
 // task data
 let CALLBACK_HANDLE = "callbackHandle"

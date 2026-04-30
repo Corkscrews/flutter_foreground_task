@@ -13,11 +13,13 @@ dependencies:
   plugin_platform_interface: ^2.1.8
   shared_preferences: ^2.5.3
   platform: ^3.1.6
+  universal_ffi: ^1.2.0
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^5.0.0
+  ffi: ^2.1.0
 
 flutter:
   plugin:

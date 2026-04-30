@@ -9,6 +9,8 @@ import com.pravera.flutter_foreground_task.models.ForegroundServiceStatus
 import com.pravera.flutter_foreground_task.models.ForegroundTaskData
 import com.pravera.flutter_foreground_task.models.ForegroundTaskEventAction
 import com.pravera.flutter_foreground_task.models.ForegroundTaskEventType
+import com.pravera.flutter_foreground_task.models.TaskExecutionMode
+import com.pravera.flutter_foreground_task.utils.MergedThreadOptOutDetector
 import io.flutter.FlutterInjector
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.dart.DartExecutor
@@ -29,6 +31,7 @@ class ForegroundTask(
     private val serviceStatus: ForegroundServiceStatus,
     private val taskData: ForegroundTaskData,
     private var taskEventAction: ForegroundTaskEventAction,
+    requestedExecutionMode: TaskExecutionMode,
     private val taskLifecycleListener: FlutterForegroundTaskLifecycleListener,
 ) : MethodChannel.MethodCallHandler {
     companion object {
@@ -38,7 +41,21 @@ class ForegroundTask(
         private const val ACTION_TASK_START = "onStart"
         private const val ACTION_TASK_REPEAT_EVENT = "onRepeatEvent"
         private const val ACTION_TASK_DESTROY = "onDestroy"
+
+        @Volatile
+        private var hasWarnedBackgroundIsolate = false
     }
+
+    /**
+     * Effective execution mode after reconciliation with platform
+     * capabilities. [TaskExecutionMode.BACKGROUND_ISOLATE] is reserved —
+     * it is accepted at the API boundary but downgraded to
+     * [TaskExecutionMode.MERGED_ENGINE] here until the Dart-side isolate
+     * dispatcher ships (see `documentation/merged_platform_ui_thread_mitigation.md`,
+     * Phase 2). [TaskExecutionMode.DEDICATED_ENGINE] is downgraded when
+     * the `DisableMergedPlatformUIThread` manifest flag is missing.
+     */
+    val effectiveExecutionMode: TaskExecutionMode
 
     private val flutterEngine: FlutterEngine
     private val flutterLoader: FlutterLoader
@@ -47,6 +64,8 @@ class ForegroundTask(
     private var isDestroyed: Boolean = false
 
     init {
+        effectiveExecutionMode = resolveExecutionMode(context, requestedExecutionMode)
+
         // create flutter engine
         flutterEngine = FlutterEngine(context)
         flutterLoader = FlutterInjector.instance().flutterLoader()
@@ -192,6 +211,26 @@ class ForegroundTask(
             return
         }
         call()
+    }
+
+    private fun resolveExecutionMode(
+        context: Context,
+        requested: TaskExecutionMode
+    ): TaskExecutionMode {
+        if (requested == TaskExecutionMode.BACKGROUND_ISOLATE) {
+            if (!hasWarnedBackgroundIsolate) {
+                hasWarnedBackgroundIsolate = true
+                Log.w(
+                    TAG,
+                    "TaskExecutionMode.backgroundIsolate was requested but is not " +
+                        "yet fully implemented in this release. Falling back to " +
+                        "TaskExecutionMode.mergedEngine. Track progress in " +
+                        "documentation/merged_platform_ui_thread_mitigation.md (Phase 2)."
+                )
+            }
+            return TaskExecutionMode.MERGED_ENGINE
+        }
+        return MergedThreadOptOutDetector.resolveEffectiveMode(context, requested)
     }
 
     private fun MethodChannel.invokeMethod(method: String, data: Any?, onComplete: () -> Unit = {}) {

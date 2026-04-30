@@ -9,6 +9,7 @@ import Foundation
 
 struct ForegroundTaskOptions {
   let eventAction: ForegroundTaskEventAction
+  let executionMode: TaskExecutionMode
   
   static func getData() -> ForegroundTaskOptions {
     let prefs = ForegroundTaskStorageProvider.current
@@ -27,8 +28,10 @@ struct ForegroundTaskOptions {
         eventAction = ForegroundTaskEventAction(type: .REPEAT, interval: oldInterval)
       }
     }
+
+    let executionMode = TaskExecutionMode.fromRawValue(prefs.string(forKey: EXECUTION_MODE))
     
-    return ForegroundTaskOptions(eventAction: eventAction)
+    return ForegroundTaskOptions(eventAction: eventAction, executionMode: executionMode)
   }
   
   static func setData(args: Dictionary<String, Any>) {
@@ -41,6 +44,9 @@ struct ForegroundTaskOptions {
         }
       }
     }
+
+    let executionMode = args[EXECUTION_MODE] as? String ?? TaskExecutionMode.mergedEngine.rawValue
+    prefs.set(executionMode, forKey: EXECUTION_MODE)
   }
   
   static func updateData(args: Dictionary<String, Any>) {
@@ -53,6 +59,10 @@ struct ForegroundTaskOptions {
         }
       }
     }
+
+    if let executionMode = args[EXECUTION_MODE] as? String {
+      prefs.set(executionMode, forKey: EXECUTION_MODE)
+    }
   }
   
   static func clearData() {
@@ -60,5 +70,6 @@ struct ForegroundTaskOptions {
     prefs.removeObject(forKey: TASK_EVENT_ACTION) // new
     prefs.removeObject(forKey: INTERVAL) // deprecated
     prefs.removeObject(forKey: IS_ONCE_EVENT) // deprecated
+    prefs.removeObject(forKey: EXECUTION_MODE)
   }
 }

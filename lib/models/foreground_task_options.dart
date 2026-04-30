@@ -1,4 +1,5 @@
 import 'foreground_task_event_action.dart';
+import 'task_execution_mode.dart';
 
 /// Data class with foreground task options.
 class ForegroundTaskOptions {
@@ -11,6 +12,7 @@ class ForegroundTaskOptions {
     this.allowWifiLock = false,
     this.allowAutoRestart = true,
     this.stopWithTask,
+    this.executionMode = TaskExecutionMode.mergedEngine,
   });
 
   /// The action of onRepeatEvent in [TaskHandler].
@@ -43,6 +45,14 @@ class ForegroundTaskOptions {
   /// If set, overrides the service android:stopWithTask behavior.
   final bool? stopWithTask;
 
+  /// Controls where the `TaskHandler` runs when the service starts.
+  ///
+  /// Defaults to [TaskExecutionMode.mergedEngine], which matches Flutter's
+  /// own 3.29+ default and keeps the full plugin API available. See
+  /// [TaskExecutionMode] and `documentation/threading_model.md` for the
+  /// trade-offs of each mode.
+  final TaskExecutionMode executionMode;
+
   /// Returns the data fields of [ForegroundTaskOptions] in JSON format.
   Map<String, dynamic> toJson() {
     return {
@@ -53,6 +63,7 @@ class ForegroundTaskOptions {
       'allowWifiLock': allowWifiLock,
       'allowAutoRestart': allowAutoRestart,
       if (stopWithTask != null) 'stopWithTask': stopWithTask,
+      'executionMode': executionMode.rawValue,
     };
   }
 
@@ -67,6 +78,7 @@ class ForegroundTaskOptions {
     bool? allowWifiLock,
     bool? allowAutoRestart,
     Object? stopWithTask = _unset,
+    TaskExecutionMode? executionMode,
   }) =>
       ForegroundTaskOptions(
         eventAction: eventAction ?? this.eventAction,
@@ -76,5 +88,6 @@ class ForegroundTaskOptions {
         allowWifiLock: allowWifiLock ?? this.allowWifiLock,
         allowAutoRestart: allowAutoRestart ?? this.allowAutoRestart,
         stopWithTask: identical(stopWithTask, _unset) ? this.stopWithTask : stopWithTask as bool?,
+        executionMode: executionMode ?? this.executionMode,
       );
 }

@@ -30,6 +30,7 @@ export 'models/notification_permission.dart';
 export 'models/notification_priority.dart';
 export 'models/notification_visibility.dart';
 export 'models/service_request_result.dart';
+export 'models/task_execution_mode.dart';
 export 'ui/with_foreground_task.dart';
 export 'task_handler.dart';
 
@@ -349,4 +350,28 @@ class FlutterForegroundTask {
   /// Always returns `false` on Android and on iOS versions prior to 26.
   static Future<bool> get isIOSContinuedProcessingTaskSupported =>
       _platform.isIOSContinuedProcessingTaskSupported;
+
+  // ============== Debug helpers ==============
+
+  /// Returns the OS thread id of the Dart isolate that invoked this call.
+  ///
+  /// The probe runs in-process via `package:universal_ffi/ffi.dart`, so when
+  /// called from the UI
+  /// isolate it reports the UI isolate's OS thread, and when called from
+  /// inside a `TaskHandler` it reports the task isolate's OS thread.
+  ///
+  /// Use this to diagnose which [TaskExecutionMode] is actually in effect:
+  ///
+  /// ```dart
+  /// final uiTid = await FlutterForegroundTask.debugThreadId();
+  /// // Inside TaskHandler.onStart:
+  /// final taskTid = await FlutterForegroundTask.debugThreadId();
+  /// // uiTid == taskTid  -> merged (same OS thread)
+  /// // uiTid != taskTid  -> dedicated OS thread
+  /// ```
+  ///
+  /// On Android this returns `gettid()`, on iOS / macOS the `mach_port_t`
+  /// from `pthread_mach_thread_np(pthread_self())`, and `null` on platforms
+  /// where the probe is not implemented (Linux/Windows desktop, web).
+  static Future<int?> debugThreadId() => _platform.debugThreadId();
 }
