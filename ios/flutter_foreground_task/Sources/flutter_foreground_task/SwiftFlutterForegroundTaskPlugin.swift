@@ -1,6 +1,7 @@
 import Flutter
 import UIKit
 import BackgroundTasks
+import UserNotifications
 
 public class SwiftFlutterForegroundTaskPlugin: NSObject, FlutterPlugin {
   // ====================== Plugin ======================
