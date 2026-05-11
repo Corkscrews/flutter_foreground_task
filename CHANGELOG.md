@@ -8,6 +8,7 @@
 * [**FEAT**] Add `TaskExecutionMode` (`mergedEngine`, `dedicatedEngine`, `backgroundIsolate`) to `ForegroundTaskOptions`. `mergedEngine` is now the default; `backgroundIsolate` is reserved and currently falls back to `mergedEngine`. See [threading_model.md](./documentation/threading_model.md).
 * [**FEAT**] Add `MergedThreadOptOutDetector` on Android and iOS so `dedicatedEngine` warns once and falls back to `mergedEngine` when the platform opt-out flag is missing.
 * [**FEAT**] Add `ForegroundTaskCallbackRelay`, an FFI helper for delivering native callbacks into Dart isolates. See [merged_platform_ui_thread_mitigation.md](./documentation/merged_platform_ui_thread_mitigation.md).
+* [**FIX**] Register the iOS plugin with `SwiftFlutterForegroundTaskPlugin` for Swift Package Manager builds and clarify the iOS registration docs.
 * [**REFACTOR**] Add internal bootstrap wiring for the future `backgroundIsolate` execution mode. Native platforms still downgrade it to `mergedEngine`.
 * [**FEAT**] Add `FlutterForegroundTask.debugThreadId()` to inspect the calling isolate's OS thread id.
 * [**DOCS**] Add threading migration notes to [README.md](./README.md) and expand [threading_model.md](./documentation/threading_model.md).

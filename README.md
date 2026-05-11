@@ -183,7 +183,12 @@ For a full list of persisted keys and architecture details, see [ios_user_defaul
 
 **Objective-C**:
 
-To use this plugin developed in Swift in a project using Objective-C, you need to add a bridge header.
+Flutter generates `ios/Runner/GeneratedPluginRegistrant.m` from this plugin's `pubspec.yaml`. Do not edit that generated file manually.
+
+When Swift Package Manager is enabled, the generated registrant uses the Swift plugin class, `SwiftFlutterForegroundTaskPlugin`.
+For CocoaPods builds, the Objective-C compatibility wrapper, `FlutterForegroundTaskPlugin`, is still available.
+
+To use this plugin developed in Swift in a CocoaPods-based project using Objective-C, you need to add a bridge header.
 If there is no `ios/Runner/Runner-Bridging-Header.h` file in your project, check this [page](https://developer.apple.com/documentation/swift/imported_c_and_objective-c_apis/importing_objective-c_into_swift).
 
 Open the `ios/Runner/AppDelegate.swift` file and add the commented code.
@@ -220,17 +225,12 @@ void registerPlugins(NSObject<FlutterPluginRegistry>* registry) {
 
 **Swift**:
 
-Declare the import statement below in the `ios/Runner/Runner-Bridging-Header.h` file.
-
-```objc
-#import <flutter_foreground_task/FlutterForegroundTaskPlugin.h>
-```
-
 Open the `ios/Runner/AppDelegate.swift` file and add the commented code.
 
 ```swift
 import UIKit
 import Flutter
+import flutter_foreground_task
 
 @main
 @objc class AppDelegate: FlutterAppDelegate {
